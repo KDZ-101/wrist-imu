@@ -1,0 +1,1234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wrist IMU</title>
+<meta name="theme-color" content="#141a26">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root { --bg:#eef1f5; --card:#fff; --ink:#151b28; --muted:#5f6878; --line:#dde2e8; --dark:#141a26; --blue:#2457d6; --red:#cf2e28; --green:#14874a; --amber:#a86400; }
+  * { box-sizing: border-box; min-width: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--ink);
+         padding-bottom: calc(84px + env(safe-area-inset-bottom)); overflow-x: clip; }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; background: var(--dark); color: #fff;
+           padding: calc(8px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left)); }
+  header h1 { flex: 1; margin: 0; font-size: 18px; font-weight: 650; }
+  .chip { padding: 4px 10px; border-radius: 99px; background: #2c3547; color: #fff; font-size: 13px; white-space: nowrap; }
+  .chip.on { background: var(--green); } .chip.rec { background: var(--red); } .chip.cal { background: var(--amber); }
+  main { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 14px; padding: 14px; max-width: 1400px; margin: 0 auto; }
+  .col { display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 650; }
+  button, select, .filebtn { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid #c5ccd6;
+                             background: #fff; color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+  button.go { background: var(--green); border-color: var(--green); color: #fff; font-weight: 650; }
+  button.stop { background: var(--red); border-color: var(--red); color: #fff; font-weight: 650; }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible { outline: 3px solid #86a8ff; outline-offset: 2px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btns > * { flex: 1 1 auto; }
+  .filebtn { display: inline-flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+  .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+  .seg { display: flex; border: 1px solid #c5ccd6; border-radius: 10px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; border-radius: 0; min-height: 42px; padding: 6px 8px; }
+  .seg button + button { border-left: 1px solid #c5ccd6; }
+  .seg button.sel { background: var(--dark); color: #fff; }
+  .field { display: grid; grid-template-columns: 6.8em minmax(0, 1fr); align-items: center; gap: 6px 10px; margin: 10px 0; }
+  .field > .l { color: var(--muted); }
+  .calrow { display: flex; align-items: center; gap: 10px; }
+  .calrow span { flex: 1; }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  .warn { color: var(--red); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  .kv td { padding: 4px 0; border-bottom: 1px solid #eef0f3; }
+  .kv td:first-child { color: var(--muted); width: 45%; }
+  canvas { display: block; width: 100%; background: #f8f9fb; border-radius: 8px; }
+  .live { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; color: var(--muted); align-items: center; }
+  .live b { color: var(--ink); font-size: 17px; font-variant-numeric: tabular-nums; }
+  .live button { margin-left: auto; }
+  .scroll { overflow-x: auto; }
+  .sw th { text-align: right; color: var(--muted); font-weight: 600; font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .sw td { text-align: right; padding: 5px 6px; border-bottom: 1px solid #eef0f3; white-space: nowrap; }
+  .sw th:first-child, .sw td:first-child { text-align: left; }
+  .sw td.name { white-space: normal; }
+  .swwrap { max-height: 340px; overflow: auto; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+  .m { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .m .n { color: var(--muted); font-size: 12.5px; }
+  .m .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .m .v small { font-size: 13px; font-weight: 500; color: var(--muted); }
+  .m .r { font-size: 12.5px; color: var(--muted); }
+  .ok { color: var(--green) !important; } .mid { color: var(--amber) !important; } .bad { color: var(--red) !important; }
+  td.ok, td.mid, td.bad { font-weight: 600; }
+  #litNow p { margin: 10px 0 4px; } #litNow ul { margin: 0; padding-left: 18px; } #litNow li { margin: 3px 0; }
+  #log { height: 180px; overflow: auto; font: 12px/1.35 ui-monospace, Consolas, monospace; background: #f8f9fb; border-radius: 8px; padding: 6px; margin: 8px 0 0; white-space: pre-wrap; }
+  details > summary { cursor: pointer; font-weight: 600; color: var(--muted); padding: 4px 0; }
+  .help h3 { font-size: 15px; margin: 16px 0 4px; }
+  .help p, .help li { font-size: 14px; }
+  .help ul { padding-left: 20px; margin: 4px 0; }
+  .help table { margin: 6px 0; font-size: 13px; }
+  .help td, .help th { border-bottom: 1px solid #eef0f3; padding: 4px 6px; text-align: left; vertical-align: top; }
+  #recbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; align-items: center; gap: 10px; background: var(--dark); color: #fff;
+            padding: 10px max(14px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+  #recbar button { min-width: 104px; }
+  #recInfo { flex: 1; font-variant-numeric: tabular-nums; font-size: 15px; text-align: center; }
+  #recInfo small { display: block; color: #aab3c2; font-size: 12.5px; }
+  dialog { border: 0; border-radius: 14px; padding: 18px; width: min(440px, calc(100vw - 24px)); color: var(--ink); }
+  dialog::backdrop { background: rgba(10, 14, 22, .55); }
+  dialog h3 { margin: 0 0 6px; }
+  .pose { font-size: 17px; margin: 8px 0; }
+  .meter { height: 12px; background: #e7ebf0; border-radius: 99px; overflow: hidden; margin: 12px 0; }
+  .meter div { height: 100%; width: 0; background: var(--green); }
+  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); padding: 10px; gap: 10px; } .col { gap: 10px; } }
+  @media (max-width: 430px) { .field { grid-template-columns: minmax(0, 1fr); } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                              .m .v { font-size: 19px; } #recbar button { min-width: 84px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Wrist IMU</h1>
+  <span id="chip" class="chip">not connected</span>
+</header>
+
+<main>
+  <div class="col">
+    <section class="card">
+      <h2>Watch</h2>
+      <div class="btns">
+        <button id="bBle" class="primary">Connect Bluetooth</button>
+        <button id="bUsb">Connect USB</button>
+        <button id="bDisc" disabled>Disconnect</button>
+      </div>
+      <p id="noBt" class="hint warn" hidden></p>
+      <table class="kv" id="tDev"></table>
+    </section>
+
+    <section class="card">
+      <h2>Setup</h2>
+      <div class="field"><span class="l">Worn on</span>
+        <div class="seg" id="segMode"><button data-v="wrist">Wrist</button><button data-v="hand">Back of hand</button></div></div>
+      <div class="field"><span class="l">Playing hand</span>
+        <div class="seg" id="segHand"><button data-v="right">Right</button><button data-v="left">Left</button></div></div>
+      <div class="field"><label class="l" for="selStroke">Stroke</label><select id="selStroke"></select></div>
+      <div class="field"><span class="l">Calibration</span>
+        <div class="calrow"><span id="calInfo">-</span><button id="bCal" disabled>Calibrate</button></div></div>
+      <details><summary>More settings</summary>
+        <div class="field"><label class="l" for="selRate">Sample rate</label>
+          <select id="selRate"><option value="104">104 Hz</option><option value="208">208 Hz</option><option value="416">416 Hz</option><option value="833">833 Hz</option></select></div>
+      </details>
+      <p class="hint" id="wearHint"></p>
+    </section>
+
+    <section class="card">
+      <h2 id="hLast">Last swing</h2>
+      <div id="lastSwing" class="metrics"></div>
+    </section>
+
+    <section class="card">
+      <h2>Session against your reference</h2>
+      <div class="scroll"><table class="sw" id="tSum"></table></div>
+      <div class="btns" style="margin-top:10px">
+        <button id="bSetRef" disabled>Use this session as my reference</button>
+        <button id="bClrRef" disabled>Clear reference</button>
+      </div>
+      <p class="hint" id="refNote"></p>
+      <div class="hint" id="litNow"></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="card">
+      <h2 id="h3d">Live</h2>
+      <canvas id="c3d"></canvas>
+      <div class="live" id="liveVals"></div>
+      <p class="hint" id="hint3d"></p>
+    </section>
+
+    <section class="card">
+      <h2>Signals, last 5 s</h2>
+      <canvas id="cPlot"></canvas>
+    </section>
+
+    <section class="card">
+      <h2>Swings <span id="swCount"></span></h2>
+      <div class="swwrap scroll"><table class="sw"><thead id="swHead"></thead><tbody id="swBody"></tbody></table></div>
+      <p class="hint" id="swLegend"></p>
+    </section>
+
+    <section class="card">
+      <h2>Files</h2>
+      <div class="btns">
+        <button id="bSave" disabled>Save CSV</button>
+        <button id="bShare" disabled hidden>Share CSV</button>
+        <label class="filebtn">Replay CSV<input type="file" id="fLoad" accept=".csv,text/csv"></label>
+        <select id="selSpeed" aria-label="Replay speed"><option value="1">1x</option><option value="4">4x</option><option value="0">instant</option></select>
+      </div>
+      <table class="kv" id="tSes" style="margin-top:8px"></table>
+    </section>
+
+    <details class="card"><summary>Log</summary><pre id="log"></pre></details>
+
+    <details class="card help" id="help"><summary>How to wear it, and what the numbers mean</summary>
+      <h3>Wearing it</h3>
+      <ul>
+        <li><b>Wrist mode:</b> on the back of the racket forearm, just above the wrist bones, screen out. Snug, so it cannot slide or turn.</li>
+        <li><b>Back-of-hand mode:</b> on the back of the racket hand, between the knuckles and the wrist crease, screen out. Use a thin strap or a fingerless glove so the grip is not changed.</li>
+        <li><b>Calibrate every time you strap it on</b> (two still poses, about 5 s). It tells the app how the watch sits on the arm, so the angles mean the same thing every session. In back-of-hand mode, hold the racket in your normal grip while you calibrate. Without it the app still gives speed, timing and acceleration, but no angles.</li>
+      </ul>
+      <h3>Wrist mode: what the watch measures</h3>
+      <p>The watch moves with the forearm, so it measures the forearm. It cannot see the hand bend at the wrist (the flick): that needs a sensor on the hand as well.</p>
+      <ul>
+        <li><b>Peak forearm speed</b> (°/s): how fast the forearm turns, all directions together.</li>
+        <li><b>Forward swing</b> (ms): from the end of the backswing, where the arm turns round, to the peak speed.</li>
+        <li><b>Peak twist speed</b> and <b>forearm turn</b>: rotation about the forearm's own length. Pronation turns the palm down, supination turns it up.</li>
+        <li><b>Forearm rise</b> (°): how much the forearm lifts from the end of the backswing to the peak. A low-to-high topspin path shows as a rise.</li>
+        <li><b>Peak wrist acceleration</b> (g), with gravity taken out.</li>
+      </ul>
+      <h3>Back-of-hand mode: what the watch measures</h3>
+      <p>The watch moves with the hand, and the hand holds the racket, so it measures the racket's turning, including the wrist flick. It cannot split the flick from the forearm's part.</p>
+      <ul>
+        <li><b>Peak hand speed</b> (°/s): forearm and wrist flick together. The gyro reads up to about 2290 °/s. A swing that reaches it is marked *, and its true peak was higher.</li>
+        <li><b>Racket face</b> at the peak and at the end of the backswing (°): closed = the hitting face tilted down towards the table, open = tilted up, 0 = vertical. The forehand stroke settings use the forehand face, the backhand settings the backhand face.</li>
+        <li><b>Racket tip</b> at the peak (°): racket head above (+) or below (−) the hand.</li>
+        <li><b>Peak hand acceleration</b> (g), with gravity taken out.</li>
+      </ul>
+      <h3>Comparing against a standard</h3>
+      <ul>
+        <li><b>Your reference:</b> record a session of good strokes of one type (yours on a good day, or a coach wearing the watch), then press <i>Use this session as my reference</i>. Each new swing is then shown in standard deviations (SD) from that reference: green within 1 SD, amber 1 to 2 SD, red beyond 2 SD. A reference is kept per mode and per stroke.</li>
+        <li><b>Published values:</b> listed under the session table and below. They come from studies that measured differently (other sensors, places and sample rates), so they are a rough guide, not a pass mark. The colours never use them.</li>
+      </ul>
+      <div id="litHelp"></div>
+      <h3>Phones</h3>
+      <ul>
+        <li><b>Android:</b> use Chrome. Switch Bluetooth on. The first time, Chrome asks to find nearby devices.</li>
+        <li><b>iPhone / iPad:</b> Safari and Chrome on iOS cannot use Bluetooth from a web page. Open this page in the free <i>Bluefy</i> browser app instead.</li>
+        <li>The app keeps the screen on while recording. If the phone locks, Bluetooth data can stop.</li>
+        <li>On a phone, add the page to the home screen. It then opens like an app and works without internet once it has loaded once.</li>
+      </ul>
+    </details>
+  </div>
+</main>
+
+<div id="recbar">
+  <button id="bStart" class="go" disabled>Start</button>
+  <div id="recInfo">Not connected<small>connect the watch first</small></div>
+  <button id="bStop" class="stop" disabled>Stop</button>
+</div>
+
+<dialog id="dlgCal">
+  <h3 id="calTitle">Calibrate</h3>
+  <p class="pose" id="calPose"></p>
+  <div class="meter"><div id="calBar"></div></div>
+  <p class="hint" id="calMsg"></p>
+  <div class="btns"><button id="calCancel">Cancel</button><button id="calDone" class="primary" hidden>Done</button></div>
+</dialog>
+
+<script>
+'use strict';
+{
+// ------------------------------------------------------------------ protocol (see PROTOCOL.md)
+const SVC = 'b2a50001-8c1d-4f6e-9a77-1e3d5c7f9a01';
+const CH_DATA = 'b2a50002-8c1d-4f6e-9a77-1e3d5c7f9a01';
+const CH_CTRL = 'b2a50003-8c1d-4f6e-9a77-1e3d5c7f9a01';
+const CH_STAT = 'b2a50004-8c1d-4f6e-9a77-1e3d5c7f9a01';
+const ACC_LSB = {4: 0.122e-3, 8: 0.244e-3, 16: 0.488e-3, 32: 0.976e-3};                 // g per count (LSM6DSO32 data sheet)
+const GYR_LSB = {125: 4.375e-3, 250: 8.75e-3, 500: 17.5e-3, 1000: 35e-3, 2000: 70e-3};  // deg/s per count
+const RAW_CLIP = 32700;                    // raw gyro count at the end of the range
+const GYR_CLIP = 2280;                     // deg/s: the same for files (32767 x 70 mdps = 2294)
+const STATES = ['ready', 'linked', 'recording', 'battery empty'];
+const SW = {start: 400, end: 200, peak: 600, endMs: 50};
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const $ = id => document.getElementById(id);
+const clamp1 = x => Math.max(-1, Math.min(1, x));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// ------------------------------------------------------------------ settings kept in this browser
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('wimu.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('wimu.' + k, JSON.stringify(v)); } catch (e) {} },
+};
+const cfg = Object.assign({mode: 'wrist', hand: 'right', stroke: 'fh_topspin', rate: 416}, store.get('cfg', {}));
+const cals = store.get('cal', {});           // mode -> {M (body <- sensor, rows), bias (deg/s, sensor axes), angle, when, watch}
+const myRefs = store.get('ref', {});         // 'mode|stroke' -> {when, n, from, m: {metric: [mean, sd, n]}}
+const saveCfg = () => store.set('cfg', cfg);
+
+const STROKES = [['fh_topspin', 'Forehand topspin'], ['fh_drive', 'Forehand drive'], ['bh_topspin', 'Backhand topspin'],
+                 ['bh_drive', 'Backhand drive'], ['mixed', 'Mixed / free play']];
+const strokeName = k => (STROKES.find(s => s[0] === k) || [k, k])[1];
+const isBH = k => String(k).startsWith('bh');
+
+// ------------------------------------------------------------------ what each mode measures
+// Body axes after calibration (same as analyse_imu.py "aligned"): x along the forearm to the hand
+// (hand mode: along the racket to its tip), z out of the back of the wrist / hand (= backhand face),
+// y = z cross x (thumb side on a right arm).
+const dirFmt = (pos, neg) => v => `${Math.abs(v).toFixed(0)} <small>${v >= 0 ? pos : neg}</small>`;
+const METRICS = {
+  wrist: [
+    {k: 'peak', name: 'Peak forearm speed', short: 'peak °/s', unit: '°/s', d: 0, free: true},
+    {k: 'fwd', name: 'Forward swing', short: 'fwd ms', unit: 'ms', d: 0, free: true},
+    {k: 'twist', name: 'Peak twist speed', short: 'twist °/s', unit: '°/s', d: 0, fmt: dirFmt('pron', 'sup')},
+    {k: 'turn', name: 'Forearm turn to peak', short: 'turn °', unit: '°', d: 0, fmt: dirFmt('pron', 'sup')},
+    {k: 'rise', name: 'Forearm rise to peak', short: 'rise °', unit: '°', d: 0, fmt: dirFmt('up', 'down')},
+    {k: 'acc', name: 'Peak wrist acceleration', short: 'accel g', unit: 'g', d: 1, free: true},
+  ],
+  hand: [
+    {k: 'peak', name: 'Peak hand speed', short: 'peak °/s', unit: '°/s', d: 0, free: true},
+    {k: 'fwd', name: 'Forward swing', short: 'fwd ms', unit: 'ms', d: 0, free: true},
+    {k: 'face', name: 'Racket face at peak', short: 'face °', unit: '°', d: 0, fmt: dirFmt('closed', 'open')},
+    {k: 'face0', name: 'Racket face at backswing end', short: 'face start °', unit: '°', d: 0, fmt: dirFmt('closed', 'open')},
+    {k: 'tip', name: 'Racket tip at peak', short: 'tip °', unit: '°', d: 0, fmt: dirFmt('up', 'down')},
+    {k: 'acc', name: 'Peak hand acceleration', short: 'accel g', unit: 'g', d: 1, free: true},
+  ],
+};
+const LEGEND = {
+  wrist: 'twist and turn: + pronation, − supination. rise: + upward. * the gyro reached its range, so the true peak was higher.',
+  hand: 'face: + closed, − open (hitting face, 0 = vertical). tip: + racket head above the hand. * the gyro reached its range, so the true peak was higher.',
+};
+const fmtVal = (m, v) => typeof v !== 'number' || !isFinite(v) ? '–' : m.fmt ? m.fmt(v) : v.toFixed(m.d);
+
+// Published values, checked against the papers. None was measured exactly as this watch measures, so they
+// are shown as a guide next to the session, never as a pass mark. mode -> stroke -> metric -> text
+const SRC = {
+  wu: 'Wu et al. 2021, Sensors 21(11):3870, doi:10.3390/s21113870. Forehand loop against backspin. 6 national youth team players, 7 novices. IMU about 3 cm below the elbow (lateral epicondyle), 50 Hz.',
+  xia: 'Xia et al. 2020, J Sports Sci Med 19(4):637-644. 18 shakehand players, Chinese national level I-II. Vicon 100 Hz.',
+  mao: 'Mao et al. 2023, Applied Sciences 13(14):8119, doi:10.3390/app13148119. Forehand topspin against topspin and backspin. 8 national level-1 players. Motion capture.',
+  ban: 'Bańkosz, Winiarski & Malagoli Lanzoni 2020, IJERPH 17(16):5742, doi:10.3390/ijerph17165742. Topspin against backspin. 6 men and 6 women, national team level. Noraxon myoMotion IMUs, 100 Hz.',
+};
+const LIT = {
+  wrist: {
+    fh_topspin: {
+      peak: ['Forearm gyro, main axis, forward swing: national youth team 1193 ± 69 °/s, novices 987 ± 150 °/s. One axis at 50 Hz near the elbow, so it reads lower than this watch\'s all-axes peak.', 'wu'],
+      fwd: ['Start of the forward swing to peak racket speed: 110 ± 10 ms against topspin, 110 ± 20 ms against backspin.', 'xia'],
+      twist: ['Forearm pronation at peak racket speed: +98.5 ± 180.7 °/s against topspin. That is the joint alone. This watch\'s twist also includes the upper arm turning.', 'xia'],
+      acc: ['Forearm accelerometer peaks, forward swing: national youth team 10.8 ± 1.3 g (x) and 9.1 ± 1.4 g (y), novices 5.6 ± 3.0 g and 5.9 ± 2.5 g. Per axis, near the elbow, so lower than at the wrist.', 'wu'],
+    },
+    bh_topspin: {
+      fwd: ['Start of the forward swing to peak racket speed: 130 ± 20 ms against topspin, 130 ± 30 ms against backspin.', 'xia'],
+      twist: ['Forearm supination at peak racket speed: −422.6 ± 335.0 °/s against topspin, −610.5 ± 402.5 °/s against backspin (joint alone).', 'xia'],
+    },
+  },
+  hand: {
+    fh_topspin: {
+      fwd: ['Start of the forward swing to peak racket speed: 110 ± 10 ms against topspin, 110 ± 20 ms against backspin.', 'xia'],
+      face: ['Racket at peak racket speed (about impact): 58.5 ± 6.0° to the horizontal against topspin, 74.7 ± 5.4° against backspin, i.e. 31.5° and 15.3° from vertical. The paper gives no tilt direction. For this stroke it is normally closed.', 'mao'],
+      face0: ['Racket at the end of the backswing: 47.3 ± 17.7° to the horizontal against topspin, 66.9 ± 20.5° against backspin (42.7° and 23.1° from vertical).', 'mao'],
+      acc: ['Peak hand acceleration: men 210.7 ± 15.8 m/s² (21.5 g), women 164.7 ± 18.2 m/s² (16.8 g).', 'ban'],
+    },
+    bh_topspin: {
+      fwd: ['Start of the forward swing to peak racket speed: 130 ± 20 ms against topspin, 130 ± 30 ms against backspin.', 'xia'],
+      acc: ['Peak hand acceleration: men 194.8 ± 19.3 m/s² (19.9 g), women 173.1 ± 23.8 m/s² (17.6 g).', 'ban'],
+    },
+  },
+};
+const SRC_SHORT = {wu: 'Wu 2021', xia: 'Xia 2020', mao: 'Mao 2023', ban: 'Bańkosz 2020'};
+const litFor = (mode, stroke) => (LIT[mode] || {})[stroke] || {};
+
+// ------------------------------------------------------------------ log
+const logEl = $('log');
+function log(s) { logEl.textContent += `${new Date().toLocaleTimeString()}  ${s}\n`; logEl.scrollTop = logEl.scrollHeight; }
+
+let link = null;          // {type, name, send(text), close()}
+let status = null;        // last status packet from the watch
+let ses = null;           // current or last session
+let replay = null, calib = null, wakeLock = null;
+let pendingMode = null, pendingModeT = 0;
+
+// ------------------------------------------------------------------ small vector maths
+const mul = (M, v) => [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[3] * v[0] + M[4] * v[1] + M[5] * v[2], M[6] * v[0] + M[7] * v[1] + M[8] * v[2]];
+const norm = v => { const n = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / n, v[1] / n, v[2] / n]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+// ------------------------------------------------------------------ orientation (Madgwick, IMU form)
+function madgwick(q, gx, gy, gz, ax, ay, az, dt, beta) {
+  let [q0, q1, q2, q3] = q;
+  let d0 = 0.5 * (-q1 * gx - q2 * gy - q3 * gz);
+  let d1 = 0.5 * (q0 * gx + q2 * gz - q3 * gy);
+  let d2 = 0.5 * (q0 * gy - q1 * gz + q3 * gx);
+  let d3 = 0.5 * (q0 * gz + q1 * gy - q2 * gx);
+  const an = Math.hypot(ax, ay, az);
+  if (an > 0 && Math.abs(an - 1) < 0.25) {      // trust gravity only when the arm is not accelerating
+    ax /= an; ay /= an; az /= an;
+    const _2q0 = 2 * q0, _2q1 = 2 * q1, _2q2 = 2 * q2, _2q3 = 2 * q3, _4q0 = 4 * q0, _4q1 = 4 * q1, _4q2 = 4 * q2;
+    const _8q1 = 8 * q1, _8q2 = 8 * q2, q0q0 = q0 * q0, q1q1 = q1 * q1, q2q2 = q2 * q2, q3q3 = q3 * q3;
+    const s0 = _4q0 * q2q2 + _2q2 * ax + _4q0 * q1q1 - _2q1 * ay;
+    const s1 = _4q1 * q3q3 - _2q3 * ax + 4 * q0q0 * q1 - _2q0 * ay - _4q1 + _8q1 * q1q1 + _8q1 * q2q2 + _4q1 * az;
+    const s2 = 4 * q0q0 * q2 + _2q0 * ax + _4q2 * q3q3 - _2q3 * ay - _4q2 + _8q2 * q1q1 + _8q2 * q2q2 + _4q2 * az;
+    const s3 = 4 * q1q1 * q3 - _2q1 * ax + 4 * q2q2 * q3 - _2q2 * ay;
+    const sn = Math.hypot(s0, s1, s2, s3);
+    if (sn > 0) { d0 -= beta * s0 / sn; d1 -= beta * s1 / sn; d2 -= beta * s2 / sn; d3 -= beta * s3 / sn; }
+  }
+  q0 += d0 * dt; q1 += d1 * dt; q2 += d2 * dt; q3 += d3 * dt;
+  const n = Math.hypot(q0, q1, q2, q3);
+  q[0] = q0 / n; q[1] = q1 / n; q[2] = q2 / n; q[3] = q3 / n;
+}
+function rotMat(q) {         // body -> world (world z up)
+  const [w, x, y, z] = q;
+  return [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+          [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+          [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]];
+}
+function quatFromGravity(a) {    // tilt from one accelerometer reading (heading 0)
+  const u = norm(a), d = u[2];
+  if (d < -0.9999) return [0, 1, 0, 0];
+  const c = cross(u, [0, 0, 1]), n = Math.hypot(1 + d, c[0], c[1], c[2]);
+  return [(1 + d) / n, c[0] / n, c[1] / n, c[2] / n];
+}
+const headingOf = q => { const R = rotMat(q); return Math.atan2(R[1][0], R[0][0]) * R2D; };
+
+// ------------------------------------------------------------------ session store
+class TimeFit {     // least-squares line: sample index -> watch time (s); its slope gives the real sample rate
+  constructor() { this.n = 0; this.sx = 0; this.sy = 0; this.sxx = 0; this.sxy = 0; this.x0 = null; this.y0 = 0; this.last = null; this.wrap = 0; }
+  addUs(index, us) {
+    if (this.last !== null && us < this.last - 2147483648) this.wrap += 4294967296;   // micros() wrapped
+    this.last = us;
+    const y = (us + this.wrap) / 1e6;
+    if (this.x0 === null) { this.x0 = index; this.y0 = y; }
+    const x = index - this.x0, yy = y - this.y0;
+    this.n++; this.sx += x; this.sy += yy; this.sxx += x * x; this.sxy += x * yy;
+  }
+  rate() {
+    if (this.n < 20) return 0;
+    const d = this.n * this.sxx - this.sx * this.sx;
+    if (d <= 0) return 0;
+    const slope = (this.n * this.sxy - this.sx * this.sy) / d;
+    return slope > 0 ? 1 / slope : 0;
+  }
+}
+
+class Session {
+  constructor(o) {
+    Object.assign(this, {rate: 416, accFs: 32, gyrFs: 2000, source: 'ble', mode: 'wrist', hand: 'right', stroke: 'mixed',
+                         cal: null, frame: 'sensor', watch: '', fw: '', fileName: ''}, o);
+    this.cap = 1 << 16; this.n = 0;
+    this.idx = new Float64Array(this.cap);
+    this.v = new Float32Array(this.cap * 10);          // ax ay az gx gy gz qw qx qy qz, body axes when calibrated
+    this.clip = new Uint8Array(this.cap);
+    this.nextIdx = null; this.lost = 0; this.packets = 0;
+    this.started = new Date(); this.ended = null;
+    this.fit = new TimeFit(); this.tExplicit = null;
+    this.q = [1, 0, 0, 0]; this.yaw0 = null;
+    this.swings = []; this.sw = null;
+  }
+  get calibrated() { return this.frame === 'body'; }
+  grow() {
+    this.cap *= 2;
+    const i2 = new Float64Array(this.cap); i2.set(this.idx); this.idx = i2;
+    const v2 = new Float32Array(this.cap * 10); v2.set(this.v); this.v = v2;
+    const c2 = new Uint8Array(this.cap); c2.set(this.clip); this.clip = c2;
+  }
+  push(index, a, g, clipped) {        // a in g, g in deg/s; live data come in sensor axes and the calibration turns them into body axes
+    if (this.n === this.cap) this.grow();
+    if (this.cal) {
+      const b = this.cal.bias;
+      a = mul(this.cal.M, a);
+      g = mul(this.cal.M, [g[0] - b[0], g[1] - b[1], g[2] - b[2]]);
+    }
+    const dt = 1 / this.rateNow();
+    if (this.n === 0) this.q = quatFromGravity(a);
+    madgwick(this.q, g[0] * D2R, g[1] * D2R, g[2] * D2R, a[0], a[1], a[2], dt, this.n < this.rate ? 0.5 : 0.08);
+    const k = this.n * 10, v = this.v, q = this.q;
+    v[k] = a[0]; v[k + 1] = a[1]; v[k + 2] = a[2]; v[k + 3] = g[0]; v[k + 4] = g[1]; v[k + 5] = g[2];
+    v[k + 6] = q[0]; v[k + 7] = q[1]; v[k + 8] = q[2]; v[k + 9] = q[3];
+    this.idx[this.n] = index;
+    this.clip[this.n] = clipped ? 1 : 0;
+    this.n++;
+    if (this.yaw0 === null && this.tOf(this.n - 1) >= 0.5) this.yaw0 = headingOf(q);
+    swingStep(this, dt);
+    plotPush(g, a);
+  }
+  rateNow() { const r = this.fit.rate(); return r > 0 ? r : this.rate; }
+  tOf(i) {                                   // seconds since the first sample
+    if (this.tExplicit) return this.tExplicit[i] - this.tExplicit[0];
+    return (this.idx[i] - this.idx[0]) / this.rateNow();
+  }
+  duration() { return this.n ? this.tOf(this.n - 1) : 0; }
+}
+const isRecording = () => !!(ses && !ses.ended && ses.source !== 'replay');
+
+// ------------------------------------------------------------------ swings
+// Found with the watch's rule, then measured from the end of the backswing (the arm turning round)
+// to the end of the follow-through.
+function swingStep(s, dt) {
+  const i = s.n - 1, k = i * 10, v = s.v;
+  const w = Math.hypot(v[k + 3], v[k + 4], v[k + 5]);
+  if (!s.sw) { if (w > SW.start) s.sw = {i0: i, ip: i, peak: w, below: 0}; return; }
+  const c = s.sw;
+  if (w > c.peak) { c.peak = w; c.ip = i; }
+  if (w < SW.end) {
+    if (++c.below * dt * 1000 >= SW.endMs) {
+      s.sw = null;
+      if (c.peak >= SW.peak) {
+        const sw = analyseSwing(s, c.ip, i - c.below);
+        s.swings.push(sw);
+        onSwing(s, sw);
+      }
+    }
+  } else c.below = 0;
+}
+function findReversal(s, ip, maxBack) {   // the speed dip where the backswing turns into the forward swing
+  const v = s.v, W = i => Math.hypot(v[i * 10 + 3], v[i * 10 + 4], v[i * 10 + 5]);
+  const wp = W(ip);
+  let iMin = ip, wMin = wp;
+  for (let i = ip - 1; i >= Math.max(0, ip - maxBack); i--) {
+    const w = W(i);
+    if (w < wMin) { wMin = w; iMin = i; if (w < 20) break; }      // started from still
+    else if (w > wMin + Math.max(80, 0.15 * wp)) break;          // climbing back into the backswing
+  }
+  return iMin;
+}
+function analyseSwing(s, ip, i1) {
+  const v = s.v, rate = s.rateNow();
+  const ir = findReversal(s, ip, Math.round(0.6 * rate));
+  const R = i => rotMat([v[i * 10 + 6], v[i * 10 + 7], v[i * 10 + 8], v[i * 10 + 9]]);
+  const sw = {n: s.swings.length + 1, t: s.tOf(ip), peak: Math.hypot(v[ip * 10 + 3], v[ip * 10 + 4], v[ip * 10 + 5]),
+              fwd: (s.tOf(ip) - s.tOf(ir)) * 1000, acc: 0, clip: false, ir, ip, i1};
+  for (let i = ir; i <= i1; i++) {
+    if (s.clip[i]) sw.clip = true;
+    const r = R(i), k = i * 10;
+    const ax = r[0][0] * v[k] + r[0][1] * v[k + 1] + r[0][2] * v[k + 2];
+    const ay = r[1][0] * v[k] + r[1][1] * v[k + 1] + r[1][2] * v[k + 2];
+    const az = r[2][0] * v[k] + r[2][1] * v[k + 1] + r[2][2] * v[k + 2] - 1;     // gravity out
+    const a = Math.hypot(ax, ay, az);
+    if (a > sw.acc) sw.acc = a;
+  }
+  if (s.calibrated) {
+    if (s.mode === 'wrist') {
+      const sg = s.hand === 'left' ? 1 : -1;       // pronation turns a right forearm about -x, a left one about +x
+      let ext = 0, turn = 0;
+      for (let i = ir; i <= i1; i++) {
+        const p = sg * v[i * 10 + 3];
+        if (Math.abs(p) > Math.abs(ext)) ext = p;
+        if (i < ip) turn += (p + sg * v[(i + 1) * 10 + 3]) / 2 * (s.tOf(i + 1) - s.tOf(i));   // trapezoid
+      }
+      sw.twist = ext; sw.turn = turn;
+      sw.rise = (Math.asin(clamp1(R(ip)[2][0])) - Math.asin(clamp1(R(ir)[2][0]))) * R2D;
+    } else {
+      const fs = isBH(s.stroke) ? 1 : -1;          // hitting face normal: backhand face +z, forehand face -z
+      const face = i => -Math.asin(clamp1(fs * R(i)[2][2])) * R2D;   // + = face turned down (closed)
+      sw.face = face(ip); sw.face0 = face(ir);
+      sw.tip = Math.asin(clamp1(R(ip)[2][0])) * R2D;
+    }
+  }
+  return sw;
+}
+
+// ------------------------------------------------------------------ references
+const refKey = s => s.mode + '|' + s.stroke;
+const refFor = s => myRefs[refKey(s)] || null;
+function judge(s, k, val) {           // colours come only from your own reference session
+  if (typeof val !== 'number' || !isFinite(val)) return null;
+  const r = refFor(s);
+  if (!(r && r.m[k] && r.m[k][1] > 0)) return null;
+  const z = (val - r.m[k][0]) / r.m[k][1], a = Math.abs(z);
+  return {cls: a <= 1 ? 'ok' : a <= 2 ? 'mid' : 'bad', text: `${z >= 0 ? '+' : '−'}${a.toFixed(1)} SD from your reference`};
+}
+function stats(arr) {
+  const n = arr.length;
+  if (!n) return null;
+  const m = arr.reduce((a, b) => a + b, 0) / n;
+  const sd = n > 1 ? Math.sqrt(arr.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1)) : 0;
+  return [m, sd, n];
+}
+function sessionStats(s) {
+  const out = {};
+  for (const m of METRICS[s.mode]) {
+    const st = stats(s.swings.map(w => w[m.k]).filter(x => typeof x === 'number' && isFinite(x)));
+    if (st) out[m.k] = st;
+  }
+  return out;
+}
+function setReference() {
+  const s = ses;
+  if (!s || !s.ended || s.swings.length < 5) return;
+  myRefs[refKey(s)] = {when: Date.now(), n: s.swings.length, from: s.fileName || (s.watch ? 'live, ' + s.watch : 'live'), m: sessionStats(s)};
+  store.set('ref', myRefs);
+  log(`reference set: ${s.swings.length} swings, ${s.mode} mode, ${strokeName(s.stroke)}`);
+  renderAll();
+}
+function clearReference() {
+  const key = ses ? refKey(ses) : cfg.mode + '|' + cfg.stroke;
+  if (!myRefs[key]) return;
+  delete myRefs[key];
+  store.set('ref', myRefs);
+  renderAll();
+}
+
+// ------------------------------------------------------------------ packets
+function onPacket(dv) {
+  if (dv.byteLength < 1) return;
+  const type = dv.getUint8(0);
+  if (type === 0x01) onData(dv);
+  else if (type === 0x02 && dv.byteLength >= 36) onStatus(dv);
+  else if (type === 0x10) log('watch: ' + new TextDecoder().decode(new Uint8Array(dv.buffer, dv.byteOffset + 1, dv.byteLength - 1)));
+}
+function onStatus(dv) {
+  const flags = dv.getUint8(5), temp = dv.getInt16(34, true);
+  status = {
+    state: dv.getUint8(1), mv: dv.getUint16(2, true), pct: dv.getUint8(4),
+    usb: !!(flags & 1), charging: !!(flags & 2), imu: !!(flags & 4), ble: !!(flags & 8), usbLink: !!(flags & 16),
+    rate: dv.getUint16(6, true), accFs: dv.getUint8(8), gyrFs: dv.getUint16(9, true),
+    samples: dv.getUint32(11, true), dropped: dv.getUint32(15, true), swings: dv.getUint16(19, true),
+    peak: dv.getUint16(21, true), uptime: dv.getUint32(23, true), sesMs: dv.getUint32(27, true),
+    fw: dv.getUint8(31) + '.' + dv.getUint8(32), sesNo: dv.getUint8(33), temp: temp === -32768 ? null : temp / 100,
+    mode: dv.byteLength >= 37 ? (dv.getUint8(36) === 1 ? 'hand' : 'wrist') : null,
+  };
+  if (status.mode) {                    // the watch keeps the mode: follow it, unless a change from here is on its way
+    if (pendingMode && (status.mode === pendingMode || performance.now() - pendingModeT > 4000)) pendingMode = null;
+    if (!pendingMode && status.mode !== cfg.mode && !isRecording() && !calib) {
+      cfg.mode = status.mode; saveCfg(); log(`the watch is in ${status.mode} mode`); renderAll();
+    }
+  }
+  if (isRecording() && status.state !== 2 && ses.n > 0) endSession('watch stopped');
+  updateUi();
+}
+function onData(dv) {
+  const n = dv.getUint8(1), first = dv.getUint32(4, true), us = dv.getUint32(8, true);
+  if (dv.byteLength < 12 + n * 12) return;
+  const as = ACC_LSB[status ? status.accFs : 32] || 0.976e-3, gs = GYR_LSB[status ? status.gyrFs : 2000] || 70e-3;
+  const rd = i => { const o = 12 + i * 12, r = [0, 1, 2, 3, 4, 5].map(j => dv.getInt16(o + 2 * j, true));
+                    return [[r[0] * as, r[1] * as, r[2] * as], [r[3] * gs, r[4] * gs, r[5] * gs], Math.max(Math.abs(r[3]), Math.abs(r[4]), Math.abs(r[5])) >= RAW_CLIP]; };
+  if (calib) { for (let i = 0; i < n; i++) { const [a, g] = rd(i); calibFeed(a, g); } return; }
+  if (!isRecording()) return;
+  ses.packets++;
+  if (ses.nextIdx !== null && first > ses.nextIdx) { ses.lost += first - ses.nextIdx; log(`gap: ${first - ses.nextIdx} samples missing`); }
+  ses.nextIdx = first + n;
+  ses.fit.addUs(first + n - 1, us);
+  for (let i = 0; i < n; i++) { const [a, g, c] = rd(i); ses.push(first + i, a, g, c); }
+}
+
+// ------------------------------------------------------------------ USB (Web Serial), frames A5 5A len payload sum8
+async function connectUsb() {
+  let port;
+  try { port = await navigator.serial.requestPort({filters: [{usbVendorId: 0x2886}]}); } catch (e) { return; }
+  await port.open({baudRate: 115200});
+  try { await port.setSignals({dataTerminalReady: true, requestToSend: true}); } catch (e) {}
+  const writer = port.writable.getWriter(), reader = port.readable.getReader(), enc = new TextEncoder();
+  let alive = true, wq = Promise.resolve();
+  link = {
+    type: 'usb', name: 'USB',
+    send: s => (wq = wq.then(() => writer.write(enc.encode(s + '\n'))).catch(e => log('USB send: ' + e.message))),
+    close: async () => { alive = false; try { await reader.cancel(); } catch (e) {} try { reader.releaseLock(); writer.releaseLock(); await port.close(); } catch (e) {} },
+  };
+  onLinkUp();
+  (async () => {
+    let buf = new Uint8Array(0);
+    try {
+      while (alive) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb;
+        let i = 0;
+        while (buf.length - i >= 4) {
+          if (buf[i] !== 0xA5 || buf[i + 1] !== 0x5A) { i++; continue; }
+          const len = buf[i + 2];
+          if (buf.length - i < len + 4) break;
+          let sum = 0; for (let k = 0; k < len; k++) sum = (sum + buf[i + 3 + k]) & 255;
+          if (sum === buf[i + 3 + len]) { onPacket(new DataView(buf.buffer, buf.byteOffset + i + 3, len)); i += len + 4; }
+          else i++;
+        }
+        buf = buf.slice(i);
+      }
+    } catch (e) { if (alive) log('USB read error: ' + e.message); }
+    if (alive) onLinkDown('USB disconnected');
+  })();
+}
+
+// ------------------------------------------------------------------ Bluetooth (Web Bluetooth)
+async function connectBle() {
+  let dev;
+  try { dev = await navigator.bluetooth.requestDevice({filters: [{namePrefix: 'WristIMU'}, {services: [SVC]}], optionalServices: [SVC]}); }
+  catch (e) { if (e.name !== 'NotFoundError') log('Bluetooth: ' + e.message); return; }
+  setChip('connecting', '');
+  log('connecting to ' + dev.name);
+  const gatt = await dev.gatt.connect();
+  const svc = await gatt.getPrimaryService(SVC);
+  const cData = await svc.getCharacteristic(CH_DATA), cCtrl = await svc.getCharacteristic(CH_CTRL), cStat = await svc.getCharacteristic(CH_STAT);
+  cData.addEventListener('characteristicvaluechanged', e => onPacket(e.target.value));
+  cStat.addEventListener('characteristicvaluechanged', e => onPacket(e.target.value));
+  await cStat.startNotifications();
+  await cData.startNotifications();
+  const enc = new TextEncoder();
+  const write = d => cCtrl.writeValueWithResponse ? cCtrl.writeValueWithResponse(d) : cCtrl.writeValue(d);
+  let closing = false, wq = Promise.resolve();
+  link = {
+    type: 'ble', name: dev.name || 'WristIMU',
+    send: t => (wq = wq.then(() => write(enc.encode(t))).catch(e => log('send failed: ' + e.message))),   // one write at a time
+    close: async () => { closing = true; try { gatt.disconnect(); } catch (e) {} },
+  };
+  dev.addEventListener('gattserverdisconnected', () => { if (!closing) onLinkDown('Bluetooth link lost'); });
+  onLinkUp();
+}
+
+function onLinkUp() {
+  log(`connected (${link.type === 'usb' ? 'USB' : 'Bluetooth ' + link.name})`);
+  link.send('info'); link.send('status');
+  updateUi();
+}
+function onLinkDown(why) {
+  log(why);
+  if (calib) closeCal('link lost');
+  if (isRecording()) endSession(why);
+  link = null; status = null;
+  updateUi();
+}
+async function disconnect() {
+  if (!link) return;
+  if (calib) closeCal();
+  if (isRecording()) { try { await link.send('stop'); } catch (e) {} endSession('disconnected'); }
+  const l = link; link = null; status = null;
+  try { await l.close(); } catch (e) {}
+  log('disconnected');
+  updateUi();
+}
+
+// ------------------------------------------------------------------ calibration: two still poses (as analyse_imu.py --calib)
+// Pose 1: arm (racket) hanging straight down -> the accelerometer reads 'up' = -x body.
+// Pose 2: arm (racket) straight out in front, level, back of the hand up -> 'up' = +z body.
+const CAL_HOLD_S = 1.2;
+const POSES = {
+  wrist: ['Let the racket arm hang straight down by your side, relaxed. Keep still.',
+          'Hold the racket arm straight out in front, level, back of the hand facing up. Keep still.'],
+  hand: ['Hold the racket in your normal grip and let the arm hang straight down, racket pointing at the floor. Keep still.',
+         'Hold the arm and racket straight out in front, level, back of the hand facing up. Keep still.'],
+};
+function openCal() {
+  if (!link || isRecording() || calib) return;
+  calib = {mode: cfg.mode, step: 0, need: Math.round(CAL_HOLD_S * 101), poses: [], gyros: []};
+  calReset();
+  $('calTitle').textContent = `Calibrate, ${cfg.mode === 'hand' ? 'back-of-hand' : 'wrist'} mode`;
+  $('calMsg').textContent = ''; $('calDone').hidden = true; $('calCancel').hidden = false;
+  renderCalStep();
+  const d = $('dlgCal');
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+  link.send('start 104 cal');
+  updateUi();
+}
+function calReset() { Object.assign(calib, {run: 0, sa: [0, 0, 0], sg: [0, 0, 0], s1: 0, s2: 0}); }
+function renderCalStep() {
+  const c = calib;
+  $('calPose').textContent = c.step < 2 ? `${c.step + 1} of 2: ${POSES[c.mode][c.step]}` : 'Done.';
+  $('calBar').style.width = c.step < 2 ? '0%' : '100%';
+}
+function calibFeed(a, g) {
+  const c = calib;
+  if (!c || c.step > 1) return;
+  const an = Math.hypot(a[0], a[1], a[2]), wn = Math.hypot(g[0], g[1], g[2]);
+  if (Math.abs(an - 1) < 0.12 && wn < 25) {
+    c.run++; c.s1 += an; c.s2 += an * an;
+    for (let j = 0; j < 3; j++) { c.sa[j] += a[j]; c.sg[j] += g[j]; }
+  } else calReset();
+  $('calBar').style.width = Math.min(100, 100 * c.run / c.need) + '%';
+  if (c.run < c.need) return;
+  const am = c.sa.map(x => x / c.run), gm = c.sg.map(x => x / c.run);
+  const sd = Math.sqrt(Math.max(0, c.s2 / c.run - (c.s1 / c.run) ** 2));
+  calReset();
+  if (sd > 0.03) { $('calMsg').textContent = 'Too much movement: hold still.'; return; }
+  const u = norm(am);
+  if (c.step === 1) {
+    const ang = Math.acos(clamp1(dot(u, c.poses[0]))) * R2D;
+    if (ang < 60 || ang > 120) { $('calMsg').textContent = `That is ${ang.toFixed(0)}° from pose 1. Hold the arm straight out in front, level.`; return; }
+  }
+  c.poses.push(u); c.gyros.push(gm);
+  if (navigator.vibrate) navigator.vibrate(120);
+  $('calMsg').textContent = '';
+  c.step++;
+  if (c.step === 2) finishCal();
+  else renderCalStep();
+}
+function finishCal() {
+  const c = calib;
+  const x = c.poses[0].map(v => -v), y = norm(cross(c.poses[1], x)), z = cross(x, y);     // TRIAD, as mount_from_poses()
+  const bias = [0, 1, 2].map(j => (c.gyros[0][j] + c.gyros[1][j]) / 2);
+  const angle = Math.acos(clamp1(dot(c.poses[0], c.poses[1]))) * R2D;
+  cals[c.mode] = {M: [...x, ...y, ...z], bias, angle, when: Date.now(), watch: link ? link.name : ''};
+  store.set('cal', cals);
+  if (link) link.send('stop');
+  renderCalStep();
+  $('calMsg').textContent = `Saved for ${c.mode === 'hand' ? 'back-of-hand' : 'wrist'} mode. The poses were ${angle.toFixed(0)}° apart (90° is ideal).` +
+                            ` Gyro offset ${Math.hypot(...bias).toFixed(1)} °/s.`;
+  $('calDone').hidden = false; $('calCancel').hidden = true;
+  log(`calibrated ${c.mode} mode: poses ${angle.toFixed(0)}° apart`);
+  renderAll();
+}
+function closeCal(why) {
+  if (!calib) return;
+  if (calib.step < 2 && link) link.send('stop');
+  if (why) log('calibration stopped: ' + why);
+  calib = null;
+  const d = $('dlgCal');
+  if (d.open) { if (d.close) d.close(); else d.removeAttribute('open'); }
+  updateUi();
+}
+
+// ------------------------------------------------------------------ recording
+async function keepAwake(on) {      // phones: a locked screen can stop the Bluetooth data
+  try {
+    if (on && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    if (!on && wakeLock) { const w = wakeLock; wakeLock = null; await w.release(); }
+  } catch (e) {}
+}
+function startRec() {
+  if (!link || isRecording() || calib) return;
+  stopReplay();
+  const cal = cals[cfg.mode] || null;
+  ses = new Session({rate: cfg.rate, accFs: status ? status.accFs : 32, gyrFs: status ? status.gyrFs : 2000, source: link.type,
+                     mode: cfg.mode, hand: cfg.hand, stroke: cfg.stroke, cal, frame: cal ? 'body' : 'sensor',
+                     watch: link.name, fw: status ? status.fw : ''});
+  resetViews();
+  link.send('start ' + cfg.rate);
+  log(`start ${cfg.rate} Hz, ${cfg.mode} mode, ${strokeName(cfg.stroke)}${cal ? '' : ', NOT calibrated (no angles)'}`);
+  keepAwake(true);
+  updateUi();
+}
+function stopRec() {
+  if (link) link.send('stop');
+  if (isRecording()) endSession('stopped');
+}
+function endSession(why) {
+  ses.ended = new Date();
+  keepAwake(false);
+  log(`session ended (${why}): ${ses.n} samples, ${ses.duration().toFixed(1)} s, measured rate ${ses.rateNow().toFixed(1)} Hz, ${ses.lost} lost, ${ses.swings.length} swings`);
+  renderAll();
+}
+
+// ------------------------------------------------------------------ CSV: analyse_imu.py reads it (time_ms first, then ax_g .. gz_dps)
+function csvName(s) {
+  const d = s.started, p = x => String(x).padStart(2, '0');
+  return s.fileName && s.source === 'replay' ? s.fileName :
+    `${s.mode}_${s.calibrated ? 'cal' : 'raw'}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.csv`;
+}
+function csvBlob(s) {
+  const info = [`mode=${s.mode}`, `hand=${s.hand}`, `stroke=${s.stroke}`, `frame=${s.frame}`, `rate=${s.rateNow().toFixed(2)}`,
+                `watch=${s.watch}`, `fw=${s.fw}`, `start=${s.started.toISOString()}`].join(';').replace(/,/g, ' ');
+  const lines = ['time_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,qw,qx,qy,qz,info'], v = s.v;
+  for (let i = 0; i < s.n; i++) {
+    const k = i * 10;
+    lines.push([(s.tOf(i) * 1000).toFixed(3), v[k].toFixed(4), v[k + 1].toFixed(4), v[k + 2].toFixed(4),
+                v[k + 3].toFixed(3), v[k + 4].toFixed(3), v[k + 5].toFixed(3),
+                v[k + 6].toFixed(5), v[k + 7].toFixed(5), v[k + 8].toFixed(5), v[k + 9].toFixed(5), i === 0 ? info : ''].join(','));
+  }
+  return new Blob([lines.join('\n') + '\n'], {type: 'text/csv'});
+}
+function saveCsv() {
+  if (!ses || !ses.n) return;
+  const name = csvName(ses), a = document.createElement('a');
+  a.href = URL.createObjectURL(csvBlob(ses));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  log(`saved ${name} (${ses.n} samples)`);
+}
+async function shareCsv() {
+  if (!ses || !ses.n) return;
+  const file = new File([csvBlob(ses)], csvName(ses), {type: 'text/csv'});
+  try { await navigator.share({files: [file], title: file.name}); log('shared ' + file.name); }
+  catch (e) { if (e.name !== 'AbortError') log('share failed: ' + e.message); }
+}
+
+// ------------------------------------------------------------------ replay a saved CSV
+function loadCsv(file) {
+  const fr = new FileReader();
+  fr.onload = () => {
+    const rows = fr.result.split(/\r?\n/).filter(l => l.trim());
+    const head = rows[0].split(',').map(s => s.trim()), col = n => head.indexOf(n);
+    const need = ['time_ms', 'ax_g', 'ay_g', 'az_g', 'gx_dps', 'gy_dps', 'gz_dps'];
+    if (need.some(n => col(n) < 0)) { log('not a wrist IMU CSV (needs ' + need.join(', ') + ')'); return; }
+    const meta = {};
+    if (col('info') >= 0 && rows[1]) for (const kv of (rows[1].split(',')[col('info')] || '').split(';')) { const [k, ...r] = kv.split('='); if (k) meta[k.trim()] = r.join('=').trim(); }
+    const data = rows.slice(1).map(r => r.split(',').map(Number)).filter(r => r.length >= need.length && !isNaN(r[col('time_ms')]));
+    if (data.length < 10) { log('CSV has too few samples'); return; }
+    const t = data.map(r => r[col('time_ms')] / 1000);
+    const dts = t.slice(1).map((x, i) => x - t[i]).sort((a, b) => a - b);
+    const rate = 1 / dts[dts.length >> 1];
+    const nm = file.name.toLowerCase();
+    meta.mode = meta.mode === 'hand' || meta.mode === 'wrist' ? meta.mode : nm.startsWith('hand') ? 'hand' : nm.startsWith('wrist') ? 'wrist' : cfg.mode;
+    meta.frame = meta.frame === 'body' || meta.frame === 'sensor' ? meta.frame : nm.includes('_cal_') ? 'body' : 'sensor';
+    startReplay(file.name, data, need.map(col), t, rate, meta);
+  };
+  fr.readAsText(file);
+}
+function startReplay(name, data, cols, t, rate, meta) {
+  if (isRecording() || calib) { log('stop recording first'); return; }
+  stopReplay();
+  ses = new Session({rate, source: 'replay', mode: meta.mode, hand: meta.hand === 'left' ? 'left' : meta.hand === 'right' ? 'right' : cfg.hand,
+                     stroke: STROKES.some(s => s[0] === meta.stroke) ? meta.stroke : cfg.stroke, frame: meta.frame,
+                     watch: meta.watch || '', fw: meta.fw || '', fileName: name});
+  ses.tExplicit = t;
+  resetViews();
+  const speed = +$('selSpeed').value;
+  log(`replay ${name}: ${data.length} samples, ${rate.toFixed(1)} Hz, ${(t[t.length - 1] - t[0]).toFixed(1)} s, ${ses.mode} mode, ` +
+      `${ses.calibrated ? 'calibrated axes' : 'sensor axes (no angles)'}, ${strokeName(ses.stroke)}`);
+  let i = 0;
+  const feed = upto => {
+    for (; i < data.length && (upto === null || t[i] - t[0] <= upto); i++) {
+      const r = data[i], a = [r[cols[1]], r[cols[2]], r[cols[3]]], g = [r[cols[4]], r[cols[5]], r[cols[6]]];
+      ses.push(i, a, g, Math.max(Math.abs(g[0]), Math.abs(g[1]), Math.abs(g[2])) >= GYR_CLIP);
+    }
+    if (i >= data.length) { ses.ended = new Date(); replay = null; log(`replay done: ${ses.swings.length} swings`); renderAll(); }
+  };
+  if (speed === 0) { feed(null); return; }
+  const t0 = performance.now();
+  replay = {tick: () => feed((performance.now() - t0) / 1000 * speed)};
+  updateUi();
+}
+function stopReplay() { replay = null; }
+
+// ------------------------------------------------------------------ canvases (sharp on phones)
+function fitCanvas(c, h) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3), w = c.clientWidth || 300;
+  h = Math.round(h);
+  if (c._w !== w || c._h !== h || c._d !== dpr) {
+    c._w = w; c._h = h; c._d = dpr;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.height = h + 'px';
+  }
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, h];
+}
+
+// ------------------------------------------------------------------ live plot
+const PLOT_S = 5, PLOT_N = 833 * PLOT_S;
+const pl = {n: 0, head: 0, ch: Array.from({length: 6}, () => new Float32Array(PLOT_N))};
+function plotPush(g, a) {
+  const h = pl.head;
+  pl.ch[0][h] = g[0]; pl.ch[1][h] = g[1]; pl.ch[2][h] = g[2]; pl.ch[3][h] = a[0]; pl.ch[4][h] = a[1]; pl.ch[5][h] = a[2];
+  pl.head = (h + 1) % PLOT_N; pl.n = Math.min(pl.n + 1, PLOT_N);
+}
+function drawPlot() {
+  const c = $('cPlot'), [g, W, H] = fitCanvas(c, Math.max(190, Math.min(320, c.clientWidth * 0.42)));
+  g.clearRect(0, 0, W, H);
+  const rate = ses ? ses.rateNow() : 416, show = Math.min(pl.n, Math.round(rate * PLOT_S));
+  const s = ses, xName = !s || !s.calibrated ? 'sensor axes' : s.mode === 'hand' ? 'x along the racket' : 'x along the forearm';
+  const panels = [{chs: [0, 1, 2], unit: '°/s', min: 250, y0: 0, h: H * 0.56}, {chs: [3, 4, 5], unit: 'g', min: 2, y0: H * 0.58, h: H * 0.42}];
+  const cols = ['#d92d20', '#12a150', '#2563eb'];
+  g.font = '12px system-ui, sans-serif'; g.lineWidth = 1.3;
+  for (const p of panels) {
+    let m = p.min;
+    for (const ch of p.chs) for (let i = 0; i < show; i++) { const v = Math.abs(pl.ch[ch][(pl.head - 1 - i + PLOT_N) % PLOT_N]); if (v > m) m = v; }
+    m *= 1.1;
+    const yOf = v => p.y0 + p.h / 2 - v / m * (p.h / 2 - 4);
+    g.strokeStyle = '#e3e6ea'; g.beginPath(); g.moveTo(30, yOf(0)); g.lineTo(W, yOf(0)); g.stroke();
+    g.fillStyle = '#6b7280'; g.fillText(`${p.unit} ±${m.toFixed(p.unit === 'g' ? 1 : 0)}`, 34, p.y0 + 13);
+    const step = Math.max(1, Math.floor(show / (W - 30)));
+    p.chs.forEach((ch, j) => {
+      g.strokeStyle = cols[j]; g.beginPath();
+      for (let i = show - 1, first = true; i >= 0; i -= step) {
+        const v = pl.ch[ch][(pl.head - 1 - i + PLOT_N) % PLOT_N], x = W - (i / (rate * PLOT_S)) * (W - 30);
+        if (first) { g.moveTo(x, yOf(v)); first = false; } else g.lineTo(x, yOf(v));
+      }
+      g.stroke();
+      g.fillStyle = cols[j]; g.fillText('xyz'[j], 34 + 82 + j * 13, p.y0 + 13);
+    });
+  }
+  g.fillStyle = '#9aa1ab'; g.fillText(xName, Math.max(150, W - 140), 13);
+}
+
+// ------------------------------------------------------------------ 3D view (painter's algorithm)
+const SKIN = [214, 176, 146], DARK = [44, 52, 70], SCREEN = [232, 236, 241], WOOD = [196, 160, 112], RUB_R = [196, 38, 34], RUB_B = [36, 36, 40];
+function box(c, s, col, topCol) {
+  const h = s.map(x => x / 2), P = [];
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) P.push([c[0] + sx * h[0], c[1] + sy * h[1], c[2] + sz * h[2]]);
+  return [[0, 1, 3, 2, [-1, 0, 0]], [4, 6, 7, 5, [1, 0, 0]], [0, 4, 5, 1, [0, -1, 0]], [2, 3, 7, 6, [0, 1, 0]], [0, 2, 6, 4, [0, 0, -1]], [1, 5, 7, 3, [0, 0, 1]]]
+    .map(f => ({P: f.slice(0, 4).map(i => P[i]), n: f[4], col: topCol && f[4][2] === 1 ? topCol : col}));
+}
+function blade(cx, rx, ry, cy, z0, z1, N) {     // racket blade in the body x-y plane: backhand face +z (black), forehand face -z (red)
+  const ring = Array.from({length: N}, (_, i) => [cx + rx * Math.cos(2 * Math.PI * i / N), cy + ry * Math.sin(2 * Math.PI * i / N)]);
+  const F = [{P: ring.map(([x, y]) => [x, y, z1]), n: [0, 0, 1], col: RUB_B}, {P: ring.slice().reverse().map(([x, y]) => [x, y, z0]), n: [0, 0, -1], col: RUB_R}];
+  for (let i = 0; i < N; i++) {
+    const [x0, y0] = ring[i], [x1, y1] = ring[(i + 1) % N], a = 2 * Math.PI * (i + 0.5) / N;
+    F.push({P: [[x0, y0, z0], [x1, y1, z0], [x1, y1, z1], [x0, y0, z1]], n: [Math.cos(a), Math.sin(a), 0], col: WOOD});
+  }
+  return F;
+}
+const MODEL = {   // body axes; the watch is at the origin
+  wrist: {centre: [-1.2, 0, 0], faces: [...box([-1.45, 0, -0.33], [3.1, 1.0, 0.62], SKIN), ...box([0, 0, 0.08], [0.82, 0.82, 0.22], DARK, SCREEN)]},
+  hand: {centre: [1.4, 0, -0.2], faces: [...box([0.1, 0, -0.2], [1.3, 1.0, 0.36], SKIN), ...box([0, 0, 0.08], [0.7, 0.7, 0.2], DARK, SCREEN),
+                                         ...box([1.25, 0.15, -0.42], [1.2, 0.3, 0.24], WOOD), ...blade(2.75, 1.0, 0.92, 0.15, -0.46, -0.38, 24)]},
+};
+function viewProject(p, W, H) {   // world (z up) -> screen; camera in front, slightly above
+  const el = 22 * D2R, az = -35 * D2R;
+  const x1 = p[0] * Math.cos(az) - p[1] * Math.sin(az), y1 = p[0] * Math.sin(az) + p[1] * Math.cos(az), z1 = p[2];
+  const y2 = y1 * Math.cos(el) - z1 * Math.sin(el), z2 = y1 * Math.sin(el) + z1 * Math.cos(el);
+  const f = Math.min(W * 1.35, H * 2.0), s = f / (9 + y2);
+  return [W / 2 + x1 * s, H * 0.52 - z2 * s, y2];
+}
+function draw3d() {
+  const c = $('c3d'), [g, W, H] = fitCanvas(c, Math.max(220, Math.min(400, c.clientWidth * 0.55)));
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = '#e8ebef'; g.lineWidth = 1;
+  for (let k = -4; k <= 4; k++) {
+    let a = viewProject([k, -4, -2], W, H), b = viewProject([k, 4, -2], W, H);
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    a = viewProject([-4, k, -2], W, H); b = viewProject([4, k, -2], W, H);
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+  }
+  const s = ses;
+  if (!s || !s.n) {
+    g.fillStyle = '#8a929e'; g.font = '14px system-ui, sans-serif';
+    g.fillText('No data yet: connect the watch and press Start,', 14, 26);
+    g.fillText('or replay a CSV.', 14, 46);
+    return;
+  }
+  const model = MODEL[s.mode], R = rotMat(s.q), yaw = (s.yaw0 || 0) * D2R, cy = Math.cos(-yaw), sy = Math.sin(-yaw);
+  const rot = v => { const x = R[0][0] * v[0] + R[0][1] * v[1] + R[0][2] * v[2], y = R[1][0] * v[0] + R[1][1] * v[1] + R[1][2] * v[2], z = R[2][0] * v[0] + R[2][1] * v[1] + R[2][2] * v[2];
+                     return [cy * x - sy * y, sy * x + cy * y, z]; };
+  const c0 = rot(model.centre), toW = v => { const w = rot(v); return [w[0] - c0[0], w[1] - c0[1], w[2] - c0[2]]; };
+  const light = norm([0.3, -0.5, 0.8]), faces = [];
+  for (const f of model.faces) {
+    const P = f.P.map(p => viewProject(toW(p), W, H)), nw = rot(f.n);
+    const shade = 0.55 + 0.45 * Math.max(0, dot(nw, light));
+    faces.push({P, depth: P.reduce((t, p) => t + p[2], 0) / P.length, col: f.col.map(x => Math.round(x * shade))});
+  }
+  faces.sort((a, b) => b.depth - a.depth);
+  for (const f of faces) {
+    g.beginPath(); f.P.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath();
+    g.fillStyle = `rgb(${f.col.join(',')})`; g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.22)'; g.stroke();
+  }
+  const o = viewProject(toW([0, 0, 0.2]), W, H);
+  [[1.3, 0, 0, '#d92d20', 'x'], [0, 1.0, 0, '#12a150', 'y'], [0, 0, 1.0, '#2563eb', 'z']].forEach(([x, y, z, col, l]) => {
+    const e = viewProject(toW([x, y, z + 0.2]), W, H);
+    g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.moveTo(o[0], o[1]); g.lineTo(e[0], e[1]); g.stroke();
+    g.fillStyle = col; g.font = 'bold 13px system-ui, sans-serif'; g.fillText(l, e[0] + 4, e[1] - 4);
+  });
+  g.lineWidth = 1;
+}
+function liveValues() {
+  const s = ses, el = $('liveVals');
+  if (!s || !s.n) { el.innerHTML = ''; return; }
+  const k = (s.n - 1) * 10, v = s.v, R = rotMat(s.q);
+  const items = [['speed', Math.hypot(v[k + 3], v[k + 4], v[k + 5]).toFixed(0) + ' °/s']];
+  if (s.calibrated && s.mode === 'wrist') {
+    const p = (s.hand === 'left' ? 1 : -1) * v[k + 3];
+    items.push(['twist', `${Math.abs(p).toFixed(0)} °/s ${p >= 0 ? 'pron' : 'sup'}`], ['forearm', `${(Math.asin(clamp1(R[2][0])) * R2D).toFixed(0)}° from level`]);
+  } else if (s.calibrated) {
+    const f = -Math.asin(clamp1((isBH(s.stroke) ? 1 : -1) * R[2][2])) * R2D, tip = Math.asin(clamp1(R[2][0])) * R2D;
+    items.push(['face', `${Math.abs(f).toFixed(0)}° ${f >= 0 ? 'closed' : 'open'}`], ['tip', `${Math.abs(tip).toFixed(0)}° ${tip >= 0 ? 'up' : 'down'}`]);
+  }
+  items.push(['accel', Math.hypot(v[k], v[k + 1], v[k + 2]).toFixed(2) + ' g']);
+  if (el.dataset.n !== String(items.length)) {
+    el.innerHTML = items.map(([n], i) => `<span>${n} <b id="lv${i}"></b></span>`).join('') + '<button id="bZero">Zero heading</button>';
+    el.dataset.n = String(items.length);
+    $('bZero').onclick = () => { if (ses && ses.n) ses.yaw0 = headingOf(ses.q); };
+  }
+  items.forEach(([, val], i) => { $('lv' + i).textContent = val; });
+}
+
+// ------------------------------------------------------------------ cards and tables
+function kv(id, rows) { $(id).innerHTML = rows.map(([k, v, w]) => `<tr><td>${esc(k)}</td><td class="${w ? 'warn' : ''}">${esc(v)}</td></tr>`).join(''); }
+function setChip(text, cls) { const c = $('chip'); c.textContent = text; c.className = 'chip ' + cls; }
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+}
+function renderSetup() {
+  for (const b of $('segMode').children) b.classList.toggle('sel', b.dataset.v === cfg.mode);
+  for (const b of $('segHand').children) b.classList.toggle('sel', b.dataset.v === cfg.hand);
+  $('selStroke').value = cfg.stroke; $('selRate').value = String(cfg.rate);
+  const c = cals[cfg.mode];
+  $('calInfo').innerHTML = c ? `Done ${esc(ago(c.when))} <span class="hint">(${c.angle.toFixed(0)}°)</span>` : '<span class="warn">Not calibrated</span>';
+  $('wearHint').textContent = cfg.mode === 'hand'
+    ? 'Back of the racket hand, screen out. Calibrate with the racket in your normal grip, every time you strap it on.'
+    : 'Back of the racket forearm, just above the wrist bones, screen out. Calibrate every time you strap it on.';
+}
+function renderSwingHead(mode) {
+  $('swHead').innerHTML = `<tr><th>#</th><th>time s</th>${METRICS[mode].map(m => `<th>${m.short}</th>`).join('')}</tr>`;
+  $('swLegend').textContent = 'A swing starts above 400 °/s, ends after 50 ms below 200 °/s and counts if it peaked above 600 °/s (the watch counts the same way). ' + LEGEND[mode];
+}
+function addSwingRow(s, sw) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${sw.n}</td><td>${sw.t.toFixed(1)}</td>` + METRICS[s.mode].map(m => {
+    const v = sw[m.k], j = judge(s, m.k, v);
+    return `<td class="${j ? j.cls : ''}">${typeof v === 'number' ? v.toFixed(m.d) + (m.k === 'peak' && sw.clip ? '*' : '') : '–'}</td>`;
+  }).join('');
+  $('swBody').prepend(tr);
+  while ($('swBody').rows.length > 300) $('swBody').deleteRow(-1);
+  $('swCount').textContent = `(${s.swings.length})`;
+}
+function renderLast() {
+  const s = ses, sw = s && s.swings[s.swings.length - 1], el = $('lastSwing');
+  if (!sw) { el.innerHTML = '<div class="hint">No swings yet.</div>'; $('hLast').textContent = 'Last swing'; return; }
+  $('hLast').textContent = `Last swing, #${sw.n} (${strokeName(s.stroke)}, ${s.mode === 'hand' ? 'back of hand' : 'wrist'})`;
+  el.innerHTML = METRICS[s.mode].map(m => {
+    const v = sw[m.k], need = !m.free && !s.calibrated, j = need ? null : judge(s, m.k, v);
+    return `<div class="m"><div class="n">${m.name}</div><div class="v">${need ? '–' : fmtVal(m, v)} <small>${m.unit}</small>` +
+           `${m.k === 'peak' && sw.clip ? ' <small class="bad">range reached</small>' : ''}</div>` +
+           `<div class="r ${j ? j.cls : ''}">${need ? 'calibrate for this' : j ? esc(j.text) : ''}</div></div>`;
+  }).join('');
+}
+function renderLit() {
+  const mode = ses ? ses.mode : cfg.mode, stroke = ses ? ses.stroke : cfg.stroke, L = litFor(mode, stroke);
+  const rows = METRICS[mode].filter(m => L[m.k]).map(m => `<li><b>${m.name}:</b> ${esc(L[m.k][0])} <i>(${SRC_SHORT[L[m.k][1]]})</i></li>`);
+  $('litNow').innerHTML = `<p><b>Published values, ${esc(strokeName(stroke))}, ${mode === 'hand' ? 'back-of-hand' : 'wrist'} mode.</b> ` +
+    'A guide only: the studies measured differently (sources at the bottom of the page).</p>' +
+    (rows.length ? `<ul>${rows.join('')}</ul>` : '<p>None found for this stroke and mode.</p>');
+}
+function renderLitHelp() {
+  const parts = [];
+  for (const mode of ['wrist', 'hand']) for (const [st, name] of STROKES) {
+    const L = litFor(mode, st), ms = METRICS[mode].filter(m => L[m.k]);
+    if (ms.length) parts.push(`<p><b>${mode === 'hand' ? 'Back-of-hand' : 'Wrist'} mode, ${name}</b></p><ul>` +
+                              ms.map(m => `<li>${m.name}: ${esc(L[m.k][0])} (${SRC_SHORT[L[m.k][1]]})</li>`).join('') + '</ul>');
+  }
+  $('litHelp').innerHTML = '<h3>Published values</h3>' + parts.join('') +
+    '<p>Not found in open papers: hand gyro peaks, the forehand drive, the backhand drive or push, and the order in which the joints reach their peaks.</p>' +
+    '<h3>Sources</h3><ul>' + Object.entries(SRC).map(([k, v]) => `<li><b>${SRC_SHORT[k]}:</b> ${esc(v)}</li>`).join('') + '</ul>';
+}
+function renderSummary() {
+  renderLit();
+  const s = ses, t = $('tSum');
+  const key = s ? refKey(s) : cfg.mode + '|' + cfg.stroke, r = myRefs[key];
+  $('refNote').textContent = r
+    ? `Reference for ${strokeName(key.split('|')[1])}, ${key.split('|')[0]} mode: ${r.n} swings, ${new Date(r.when).toLocaleString()}, from ${r.from}.`
+    : `No reference yet for ${strokeName(key.split('|')[1])} in ${key.split('|')[0]} mode. Record at least 5 good swings, stop, then press the button above.`;
+  $('bClrRef').disabled = !r;
+  if (!s || !s.swings.length) { t.innerHTML = '<tbody><tr><td class="name">No swings in this session yet.</td></tr></tbody>'; return; }
+  const st = sessionStats(s);
+  let h = '<thead><tr><th>measure</th><th>this session</th><th>reference</th><th>difference</th></tr></thead><tbody>';
+  for (const m of METRICS[s.mode]) {
+    const a = st[m.k], b = r && r.m[m.k], d = a && b && b[1] > 0 ? (a[0] - b[0]) / b[1] : null;
+    const cls = d === null ? '' : Math.abs(d) <= 1 ? 'ok' : Math.abs(d) <= 2 ? 'mid' : 'bad';
+    const ms = x => x ? `${x[0].toFixed(m.d)} ± ${x[1].toFixed(m.d)}` : '–';
+    h += `<tr><td class="name">${m.name} (${m.unit})</td><td>${ms(a)}</td><td>${ms(b)}</td>` +
+         `<td class="${cls}">${d === null ? '–' : (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(1) + ' SD'}</td></tr>`;
+  }
+  t.innerHTML = h + '</tbody>';
+}
+function renderHint3d() {
+  const s = ses, mode = s ? s.mode : cfg.mode, cal = s ? s.calibrated : !!cals[cfg.mode];
+  $('h3d').textContent = mode === 'hand' ? 'Live: hand and racket' : 'Live: forearm';
+  $('hint3d').textContent = (mode === 'hand'
+    ? 'The watch is on the back of the hand: the racket moves with it (red = forehand face). The forearm is not measured, so it is not drawn.'
+    : 'The watch moves with the forearm, so the hand is not drawn: its bend at the wrist needs its own sensor.') +
+    (cal ? ' Axes: x ' + (mode === 'hand' ? 'along the racket' : 'along the forearm to the hand') + ', z out of the back of the ' + (mode === 'hand' ? 'hand' : 'wrist') + '.'
+         : ' Not calibrated: the model shows the watch\'s own axes, so it may sit at an angle.') +
+    ' Heading drifts slowly (no compass): Zero heading points it forward again.';
+}
+function onSwing(s, sw) {
+  addSwingRow(s, sw);
+  renderLast();
+  renderSummary();
+}
+function updateTables() {
+  const s = status;
+  kv('tDev', [
+    ['watch', link ? (link.type === 'usb' ? 'USB' : 'Bluetooth, ' + link.name) : 'not connected'],
+    ['state', s ? STATES[s.state] || String(s.state) : '-'],
+    ['battery', s ? (s.usb ? (s.charging ? 'charging' : 'on USB power') + `, ${(s.mv / 1000).toFixed(2)} V` : `${s.pct}%, ${(s.mv / 1000).toFixed(2)} V`) : '-', s && !s.usb && s.pct < 15],
+    ['IMU', s ? (s.imu ? 'OK' : 'not found') : '-', s && !s.imu],
+    ['mode on the watch', s ? (s.mode ? (s.mode === 'hand' ? 'back of hand' : 'wrist') : 'needs firmware 0.2') : '-'],
+    ['firmware', s ? s.fw : '-'],
+    ['IMU temperature', s && s.temp !== null ? s.temp.toFixed(1) + ' °C' : '-'],
+  ]);
+  const e = ses;
+  kv('tSes', [
+    ['session', e ? (e.source === 'replay' ? 'replayed ' + e.fileName : e.source === 'usb' ? 'live, USB' : 'live, Bluetooth') : '-'],
+    ['status', e ? (e.ended ? 'finished' : replay ? 'replaying' : 'recording') : '-'],
+    ['mode, stroke', e ? `${e.mode === 'hand' ? 'back of hand' : 'wrist'}, ${strokeName(e.stroke)}, ${e.hand} hand` : '-'],
+    ['axes', e ? (e.calibrated ? 'calibrated (body axes)' : 'not calibrated (sensor axes)') : '-', e && !e.calibrated],
+    ['duration', e ? e.duration().toFixed(1) + ' s' : '-'],
+    ['samples', e ? e.n.toLocaleString() : '-'],
+    ['sample rate', e ? `${e.rateNow().toFixed(1)} Hz ` + (e.source === 'replay' ? '(from the file)' : `measured (${e.rate} set)`) : '-'],
+    ['lost on the link', e && e.source !== 'replay' ? String(e.lost) : '-', e && e.lost > 0],
+    ['dropped in the watch', s && e && e.source !== 'replay' ? String(s.dropped) : '-', s && s.dropped > 0],
+    ['swings', e ? e.swings.length + (s && e.source !== 'replay' ? ` (watch: ${s.swings})` : '') : '-'],
+  ]);
+}
+function updateRecInfo() {
+  const el = $('recInfo');
+  if (calib) { el.innerHTML = 'Calibrating<small>hold each pose still</small>'; return; }
+  if (isRecording()) {
+    el.innerHTML = `${fmtT(ses.duration())} · ${ses.swings.length} swings<small>${ses.rate} Hz · ${ses.mode === 'hand' ? 'hand' : 'wrist'} · ${esc(strokeName(ses.stroke))}${ses.calibrated ? '' : ' · not calibrated'}</small>`;
+    return;
+  }
+  if (replay) { el.innerHTML = `Replaying · ${ses.swings.length} swings<small>${esc(ses.fileName)}</small>`; return; }
+  el.innerHTML = link ? `Ready<small>${cals[cfg.mode] ? 'press Start, then play' : 'calibrate first, then Start'}</small>` : 'Not connected<small>connect the watch first</small>';
+}
+function updateUi() {
+  const rec = isRecording(), done = !!(ses && ses.n && ses.ended);
+  $('bBle').disabled = !!link || !navigator.bluetooth || !window.isSecureContext;
+  $('bUsb').disabled = !!link;
+  $('bDisc').disabled = !link;
+  $('bStart').disabled = !link || rec || !!calib || !!(status && (!status.imu || status.state === 3));
+  $('bStop').disabled = !rec;
+  $('bCal').disabled = !link || rec || !!calib;
+  $('bSave').disabled = !done; $('bShare').disabled = !done;
+  $('bSetRef').disabled = !(done && ses.swings.length >= 5);
+  for (const b of document.querySelectorAll('#segMode button, #segHand button')) b.disabled = rec || !!calib;
+  $('selStroke').disabled = rec || !!calib; $('selRate').disabled = rec || !!calib;
+  if (calib) setChip('calibrating', 'cal');
+  else if (!link) setChip('not connected', '');
+  else if (status && status.state === 2) setChip('recording', 'rec');
+  else setChip((link.type === 'usb' ? 'USB' : 'Bluetooth') + ' connected', 'on');
+  updateTables(); updateRecInfo();
+}
+function resetViews() {
+  pl.n = 0; pl.head = 0;
+  $('swBody').innerHTML = ''; $('swCount').textContent = '';
+  renderAll();
+}
+function renderAll() {
+  renderSetup(); renderSwingHead(ses ? ses.mode : cfg.mode); renderLast(); renderSummary(); renderHint3d(); updateUi();
+}
+
+// ------------------------------------------------------------------ controls
+$('selStroke').innerHTML = STROKES.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+for (const b of $('segMode').children) b.onclick = () => {
+  const m = b.dataset.v;
+  if (m === cfg.mode || isRecording() || calib) return;
+  cfg.mode = m; saveCfg();
+  if (link) { pendingMode = m; pendingModeT = performance.now(); link.send('mode ' + m); }
+  renderAll();
+};
+for (const b of $('segHand').children) b.onclick = () => { if (!isRecording()) { cfg.hand = b.dataset.v; saveCfg(); renderAll(); } };
+$('selStroke').onchange = e => { cfg.stroke = e.target.value; saveCfg(); renderAll(); };
+$('selRate').onchange = e => { cfg.rate = +e.target.value; saveCfg(); };
+$('bUsb').onclick = () => connectUsb().catch(e => { log('USB: ' + e.message); link = null; updateUi(); });
+$('bBle').onclick = () => connectBle().catch(e => { log('Bluetooth: ' + e.message); link = null; updateUi(); });
+$('bDisc').onclick = disconnect;
+$('bStart').onclick = startRec;
+$('bStop').onclick = stopRec;
+$('bCal').onclick = openCal;
+$('calCancel').onclick = () => closeCal('cancelled');
+$('calDone').onclick = () => closeCal();
+$('dlgCal').addEventListener('cancel', e => { e.preventDefault(); closeCal('cancelled'); });
+$('bSave').onclick = saveCsv;
+$('bShare').onclick = shareCsv;
+$('bSetRef').onclick = setReference;
+$('bClrRef').onclick = clearReference;
+$('fLoad').onchange = e => { if (e.target.files[0]) loadCsv(e.target.files[0]); e.target.value = ''; };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && isRecording()) keepAwake(true); });
+
+// what this browser can do
+{
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const note = !window.isSecureContext ? 'Bluetooth needs this page on https:// (or localhost).'
+    : navigator.bluetooth ? ''
+    : ios ? 'iPhone and iPad browsers cannot use Bluetooth from a web page. Open this page in the free Bluefy browser app.'
+    : 'This browser has no Web Bluetooth. Use Chrome (Android, Windows, Mac) or Edge.';
+  if (note) { $('noBt').textContent = note; $('noBt').hidden = false; }
+  if (!('serial' in navigator)) $('bUsb').hidden = true;
+  try { $('bShare').hidden = !(navigator.canShare && navigator.canShare({files: [new File(['x'], 'x.csv', {type: 'text/csv'})]})); } catch (e) {}
+}
+
+let lastSlow = 0;
+function frame(now) {
+  if (replay) replay.tick();
+  draw3d(); drawPlot(); liveValues();
+  if (now - lastSlow > 500) { lastSlow = now; updateTables(); updateRecInfo(); }
+  requestAnimationFrame(frame);
+}
+renderLitHelp();
+renderAll();
+requestAnimationFrame(frame);
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
