@@ -578,7 +578,11 @@ function onStatus(dv) {
     peak: dv.getUint16(21, true), uptime: dv.getUint32(23, true), sesMs: dv.getUint32(27, true),
     fw: dv.getUint8(31) + '.' + dv.getUint8(32), sesNo: dv.getUint8(33), temp: temp === -32768 ? null : temp / 100,
     mode: dv.byteLength >= 37 ? (dv.getUint8(36) === 1 ? 'hand' : 'wrist') : null,
+    batCal: !!(flags & 32), rawMv: dv.byteLength >= 40 ? dv.getUint16(38, true) : null,
   };
+  // power: 0 battery, 1 charging, 2 full, 3 USB not charging (firmware 0.3 sends it; older: from the flags)
+  const pw = dv.byteLength >= 38 ? dv.getUint8(37) : 0;
+  status.power = status.usb && pw === 0 ? (status.charging ? 1 : 3) : pw;
   if (status.mode) {                    // the watch keeps the mode: follow it, unless a change from here is on its way
     if (pendingMode && (status.mode === pendingMode || performance.now() - pendingModeT > 4000)) pendingMode = null;
     if (!pendingMode && status.mode !== cfg.mode && !isRecording() && !calib) {
@@ -1115,12 +1119,27 @@ function onSwing(s, sw) {
   renderLast();
   renderSummary();
 }
+// battery, long form for the table and short form for the header chip
+function batText(s) {
+  const v = `${(s.mv / 1000).toFixed(2)} V`, p = s.pct === 255 ? null : s.pct;
+  if (s.power === 1) return p === null ? `charging, ${v}` : `charging, ${p}%, ${v}`;
+  if (s.power === 2) return `full, ${v}`;
+  if (s.power === 3) return p === null ? 'on USB power (is the battery switched on?)' : `on USB, not charging, ${p}%, ${v}`;
+  return `${p}%, ${v}`;
+}
+function batShort(s) {
+  const p = s.pct === 255 ? null : s.pct;
+  if (s.power === 1) return p === null ? 'charging' : `${p}% charging`;
+  if (s.power === 2) return 'full';
+  if (s.power === 3) return 'USB power';
+  return `${p}%`;
+}
 function updateTables() {
   const s = status;
   kv('tDev', [
     ['watch', link ? (link.type === 'usb' ? 'USB' : 'Bluetooth, ' + link.name) : 'not connected'],
     ['state', s ? STATES[s.state] || String(s.state) : '-'],
-    ['battery', s ? (s.usb ? (s.charging ? 'charging' : 'on USB power') + `, ${(s.mv / 1000).toFixed(2)} V` : `${s.pct}%, ${(s.mv / 1000).toFixed(2)} V`) : '-', s && !s.usb && s.pct < 15],
+    ['battery', s ? batText(s) : '-', s && s.power === 0 && s.pct < 15],
     ['IMU', s ? (s.imu ? 'OK' : 'not found') : '-', s && !s.imu],
     ['mode on the watch', s ? (s.mode ? (s.mode === 'hand' ? 'back of hand' : 'wrist') : 'needs firmware 0.2') : '-'],
     ['firmware', s ? s.fw : '-'],
@@ -1164,8 +1183,8 @@ function updateUi() {
   $('selStroke').disabled = rec || !!calib; $('selRate').disabled = rec || !!calib;
   if (calib) setChip('calibrating', 'cal');
   else if (!link) setChip('not connected', '');
-  else if (status && status.state === 2) setChip('recording', 'rec');
-  else setChip((link.type === 'usb' ? 'USB' : 'Bluetooth') + ' connected', 'on');
+  else if (status && status.state === 2) setChip('recording · ' + batShort(status), 'rec');
+  else setChip((link.type === 'usb' ? 'USB' : 'Bluetooth') + (status ? ' · ' + batShort(status) : ' connected'), 'on');
   updateTables(); updateRecInfo();
 }
 function resetViews() {
