@@ -267,6 +267,11 @@ const isBH = k => String(k).startsWith('bh');
 // Body axes after calibration (same as analyse_imu.py "aligned"): x along the forearm to the hand
 // (hand mode: along the racket to its tip), z out of the back of the wrist / hand (= backhand face),
 // y = z cross x (thumb side on a right arm).
+// The IMU chip sits turned in this watch (board silkscreen, 14 Dec photo): chip x points to the USB-C edge,
+// chip y to the open end, chip z out of the screen. Worn screen out with the switch end toward the hand (user,
+// 16 Dec), body x = -chip y, y = chip x, z = chip z. Used when not calibrated, so the 3D view and the plots
+// follow the arm. Angles still need the calibration (the watch never sits exactly straight on the arm).
+const WATCH_M = [0, -1, 0, 1, 0, 0, 0, 0, 1];     // watch axes <- chip axes, rows
 const dirFmt = (pos, neg) => v => `${Math.abs(v).toFixed(0)} <small>${v >= 0 ? pos : neg}</small>`;
 const METRICS = {
   wrist: [
@@ -405,7 +410,7 @@ class TimeFit {     // least-squares line: sample index -> watch time (s); its s
 class Session {
   constructor(o) {
     Object.assign(this, {rate: 416, accFs: 32, gyrFs: 2000, source: 'ble', mode: 'wrist', hand: 'right', stroke: 'mixed',
-                         cal: null, frame: 'sensor', watch: '', fw: '', fileName: ''}, o);
+                         cal: null, frame: 'sensor', toWatch: false, watch: '', fw: '', fileName: ''}, o);
     this.cap = 1 << 16; this.n = 0;
     this.idx = new Float64Array(this.cap);
     this.v = new Float32Array(this.cap * 10);          // ax ay az gx gy gz qw qx qy qz, body axes when calibrated
@@ -423,13 +428,13 @@ class Session {
     const v2 = new Float32Array(this.cap * 10); v2.set(this.v); this.v = v2;
     const c2 = new Uint8Array(this.cap); c2.set(this.clip); this.clip = c2;
   }
-  push(index, a, g, clipped) {        // a in g, g in deg/s; live data come in sensor axes and the calibration turns them into body axes
+  push(index, a, g, clipped) {        // a in g, g in deg/s; live data come in chip axes: the calibration turns them into body axes, WATCH_M into watch axes
     if (this.n === this.cap) this.grow();
     if (this.cal) {
       const b = this.cal.bias;
       a = mul(this.cal.M, a);
       g = mul(this.cal.M, [g[0] - b[0], g[1] - b[1], g[2] - b[2]]);
-    }
+    } else if (this.toWatch) { a = mul(WATCH_M, a); g = mul(WATCH_M, g); }
     const dt = 1 / this.rateNow();
     if (this.n === 0) this.q = quatFromGravity(a);
     madgwick(this.q, g[0] * D2R, g[1] * D2R, g[2] * D2R, a[0], a[1], a[2], dt, this.n < this.rate ? 0.5 : 0.08);
@@ -439,7 +444,8 @@ class Session {
     this.idx[this.n] = index;
     this.clip[this.n] = clipped ? 1 : 0;
     this.n++;
-    if (this.yaw0 === null && this.tOf(this.n - 1) >= 0.5) this.yaw0 = headingOf(q);
+    // "forward" = where the forearm first points within 45 deg of level (hanging down, its heading means nothing)
+    if (this.yaw0 === null && this.tOf(this.n - 1) >= 0.5 && Math.abs(rotMat(q)[2][0]) < 0.7) this.yaw0 = headingOf(q);
     swingStep(this, dt);
     plotPush(g, a);
   }
@@ -783,7 +789,7 @@ function startRec() {
   stopReplay();
   const cal = cals[cfg.mode] || null;
   ses = new Session({rate: cfg.rate, accFs: status ? status.accFs : 32, gyrFs: status ? status.gyrFs : 2000, source: link.type,
-                     mode: cfg.mode, hand: cfg.hand, stroke: cfg.stroke, cal, frame: cal ? 'body' : 'sensor',
+                     mode: cfg.mode, hand: cfg.hand, stroke: cfg.stroke, cal, frame: cal ? 'body' : 'watch', toWatch: !cal,
                      watch: link.name, fw: status ? status.fw : ''});
   resetViews();
   link.send('start ' + cfg.rate);
@@ -852,7 +858,7 @@ function loadCsv(file) {
     const rate = 1 / dts[dts.length >> 1];
     const nm = file.name.toLowerCase();
     meta.mode = meta.mode === 'hand' || meta.mode === 'wrist' ? meta.mode : nm.startsWith('hand') ? 'hand' : nm.startsWith('wrist') ? 'wrist' : cfg.mode;
-    meta.frame = meta.frame === 'body' || meta.frame === 'sensor' ? meta.frame : nm.includes('_cal_') ? 'body' : 'sensor';
+    meta.frame = ['body', 'watch', 'sensor'].includes(meta.frame) ? meta.frame : nm.includes('_cal_') ? 'body' : 'sensor';
     startReplay(file.name, data, need.map(col), t, rate, meta);
   };
   fr.readAsText(file);
@@ -860,14 +866,15 @@ function loadCsv(file) {
 function startReplay(name, data, cols, t, rate, meta) {
   if (isRecording() || calib) { log('stop recording first'); return; }
   stopReplay();
+  const toWatch = meta.frame === 'sensor' && !!(meta.fw || /^WristIMU/.test(meta.watch || ''));   // chip axes from this watch (older files)
   ses = new Session({rate, source: 'replay', mode: meta.mode, hand: meta.hand === 'left' ? 'left' : meta.hand === 'right' ? 'right' : cfg.hand,
-                     stroke: STROKES.some(s => s[0] === meta.stroke) ? meta.stroke : cfg.stroke, frame: meta.frame,
+                     stroke: STROKES.some(s => s[0] === meta.stroke) ? meta.stroke : cfg.stroke, frame: toWatch ? 'watch' : meta.frame, toWatch,
                      watch: meta.watch || '', fw: meta.fw || '', fileName: name});
   ses.tExplicit = t;
   resetViews();
   const speed = +$('selSpeed').value;
   log(`replay ${name}: ${data.length} samples, ${rate.toFixed(1)} Hz, ${(t[t.length - 1] - t[0]).toFixed(1)} s, ${ses.mode} mode, ` +
-      `${ses.calibrated ? 'calibrated axes' : 'sensor axes (no angles)'}, ${strokeName(ses.stroke)}`);
+      `${ses.calibrated ? 'calibrated axes' : ses.frame === 'watch' ? 'watch axes (no angles)' : 'sensor axes (no angles)'}, ${strokeName(ses.stroke)}`);
   let i = 0;
   const feed = upto => {
     for (; i < data.length && (upto === null || t[i] - t[0] <= upto); i++) {
@@ -908,7 +915,8 @@ function drawPlot() {
   const c = $('cPlot'), [g, W, H] = fitCanvas(c, Math.max(190, Math.min(320, c.clientWidth * 0.42)));
   g.clearRect(0, 0, W, H);
   const rate = ses ? ses.rateNow() : 416, show = Math.min(pl.n, Math.round(rate * PLOT_S));
-  const s = ses, xName = !s || !s.calibrated ? 'sensor axes' : s.mode === 'hand' ? 'x along the racket' : 'x along the forearm';
+  const s = ses, xName = s && s.calibrated ? (s.mode === 'hand' ? 'x along the racket' : 'x along the forearm')
+                                           : s && s.frame === 'sensor' ? 'sensor axes' : 'x to the switch end';
   const panels = [{chs: [0, 1, 2], unit: '°/s', min: 250, y0: 0, h: H * 0.56}, {chs: [3, 4, 5], unit: 'g', min: 2, y0: H * 0.58, h: H * 0.42}];
   const cols = ['#d92d20', '#12a150', '#2563eb'];
   g.font = '12px system-ui, sans-serif'; g.lineWidth = 1.3;
@@ -955,8 +963,12 @@ const MODEL = {   // body axes; the watch is at the origin
   hand: {centre: [1.4, 0, -0.2], faces: [...box([0.1, 0, -0.2], [1.3, 1.0, 0.36], SKIN), ...box([0, 0, 0.08], [0.7, 0.7, 0.2], DARK, SCREEN),
                                          ...box([1.25, 0.15, -0.42], [1.2, 0.3, 0.24], WOOD), ...blade(2.75, 1.0, 0.92, 0.15, -0.46, -0.38, 24)]},
 };
-function viewProject(p, W, H) {   // world (z up) -> screen; camera in front, slightly above
-  const el = 22 * D2R, az = -35 * D2R;
+// World: z up, x = forward (where the forearm pointed at Zero heading), y = left. The camera is behind the arm
+// and above it, on the head's side (az 110 deg for a right arm, 70 for a left), so the screen shows the arm as
+// the player sees it: hand left = model left, hand up = model up. (It used to look from the front, which
+// mirrored left and right.)
+function viewProject(p, W, H, az) {
+  const el = 25 * D2R;
   const x1 = p[0] * Math.cos(az) - p[1] * Math.sin(az), y1 = p[0] * Math.sin(az) + p[1] * Math.cos(az), z1 = p[2];
   const y2 = y1 * Math.cos(el) - z1 * Math.sin(el), z2 = y1 * Math.sin(el) + z1 * Math.cos(el);
   const f = Math.min(W * 1.35, H * 2.0), s = f / (9 + y2);
@@ -965,14 +977,14 @@ function viewProject(p, W, H) {   // world (z up) -> screen; camera in front, sl
 function draw3d() {
   const c = $('c3d'), [g, W, H] = fitCanvas(c, Math.max(220, Math.min(400, c.clientWidth * 0.55)));
   g.clearRect(0, 0, W, H);
+  const s = ses, left = (s ? s.hand : cfg.hand) === 'left', az = (left ? 70 : 110) * D2R, vp = p => viewProject(p, W, H, az);
   g.strokeStyle = '#e8ebef'; g.lineWidth = 1;
   for (let k = -4; k <= 4; k++) {
-    let a = viewProject([k, -4, -2], W, H), b = viewProject([k, 4, -2], W, H);
+    let a = vp([k, -4, -2]), b = vp([k, 4, -2]);
     g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
-    a = viewProject([-4, k, -2], W, H); b = viewProject([4, k, -2], W, H);
+    a = vp([-4, k, -2]); b = vp([4, k, -2]);
     g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
   }
-  const s = ses;
   if (!s || !s.n) {
     g.fillStyle = '#8a929e'; g.font = '14px system-ui, sans-serif';
     g.fillText('No data yet: connect the watch and press Start,', 14, 26);
@@ -983,9 +995,9 @@ function draw3d() {
   const rot = v => { const x = R[0][0] * v[0] + R[0][1] * v[1] + R[0][2] * v[2], y = R[1][0] * v[0] + R[1][1] * v[1] + R[1][2] * v[2], z = R[2][0] * v[0] + R[2][1] * v[1] + R[2][2] * v[2];
                      return [cy * x - sy * y, sy * x + cy * y, z]; };
   const c0 = rot(model.centre), toW = v => { const w = rot(v); return [w[0] - c0[0], w[1] - c0[1], w[2] - c0[2]]; };
-  const light = norm([0.3, -0.5, 0.8]), faces = [];
+  const light = norm([-0.35, left ? -0.35 : 0.35, 0.87]), faces = [];     // from above, behind the camera
   for (const f of model.faces) {
-    const P = f.P.map(p => viewProject(toW(p), W, H)), nw = rot(f.n);
+    const P = f.P.map(p => vp(toW(p))), nw = rot(f.n);
     const shade = 0.55 + 0.45 * Math.max(0, dot(nw, light));
     faces.push({P, depth: P.reduce((t, p) => t + p[2], 0) / P.length, col: f.col.map(x => Math.round(x * shade))});
   }
@@ -995,9 +1007,9 @@ function draw3d() {
     g.fillStyle = `rgb(${f.col.join(',')})`; g.fill();
     g.strokeStyle = 'rgba(0,0,0,.22)'; g.stroke();
   }
-  const o = viewProject(toW([0, 0, 0.2]), W, H);
+  const o = vp(toW([0, 0, 0.2]));
   [[1.3, 0, 0, '#d92d20', 'x'], [0, 1.0, 0, '#12a150', 'y'], [0, 0, 1.0, '#2563eb', 'z']].forEach(([x, y, z, col, l]) => {
-    const e = viewProject(toW([x, y, z + 0.2]), W, H);
+    const e = vp(toW([x, y, z + 0.2]));
     g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.moveTo(o[0], o[1]); g.lineTo(e[0], e[1]); g.stroke();
     g.fillStyle = col; g.font = 'bold 13px system-ui, sans-serif'; g.fillText(l, e[0] + 4, e[1] - 4);
   });
@@ -1111,8 +1123,8 @@ function renderHint3d() {
     ? 'The watch is on the back of the hand: the racket moves with it (red = forehand face). The forearm is not measured, so it is not drawn.'
     : 'The watch moves with the forearm, so the hand is not drawn: its bend at the wrist needs its own sensor.') +
     (cal ? ' Axes: x ' + (mode === 'hand' ? 'along the racket' : 'along the forearm to the hand') + ', z out of the back of the ' + (mode === 'hand' ? 'hand' : 'wrist') + '.'
-         : ' Not calibrated: the model shows the watch\'s own axes, so it may sit at an angle.') +
-    ' Heading drifts slowly (no compass): Zero heading points it forward again.';
+         : ' Not calibrated: the model assumes the watch is worn screen out with the switch end toward the ' + (mode === 'hand' ? 'fingers' : 'hand') + '.') +
+    ' Seen from behind your arm, as you see it. Heading drifts slowly (no compass): Zero heading points it forward again.';
 }
 function onSwing(s, sw) {
   addSwingRow(s, sw);
@@ -1150,7 +1162,7 @@ function updateTables() {
     ['session', e ? (e.source === 'replay' ? 'replayed ' + e.fileName : e.source === 'usb' ? 'live, USB' : 'live, Bluetooth') : '-'],
     ['status', e ? (e.ended ? 'finished' : replay ? 'replaying' : 'recording') : '-'],
     ['mode, stroke', e ? `${e.mode === 'hand' ? 'back of hand' : 'wrist'}, ${strokeName(e.stroke)}, ${e.hand} hand` : '-'],
-    ['axes', e ? (e.calibrated ? 'calibrated (body axes)' : 'not calibrated (sensor axes)') : '-', e && !e.calibrated],
+    ['axes', e ? (e.calibrated ? 'calibrated (body axes)' : e.frame === 'watch' ? 'not calibrated (watch axes)' : 'not calibrated (sensor axes)') : '-', e && !e.calibrated],
     ['duration', e ? e.duration().toFixed(1) + ' s' : '-'],
     ['samples', e ? e.n.toLocaleString() : '-'],
     ['sample rate', e ? `${e.rateNow().toFixed(1)} Hz ` + (e.source === 'replay' ? '(from the file)' : `measured (${e.rate} set)`) : '-'],

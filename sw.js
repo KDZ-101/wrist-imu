@@ -1,5 +1,5 @@
 // Offline copy of the app: network first (so updates arrive), the cached copy when there is no network.
-const CACHE = 'wrist-imu-3';
+const CACHE = 'wrist-imu-4';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
