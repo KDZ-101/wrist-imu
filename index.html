@@ -11,6 +11,7 @@
 <style>
   :root { --bg:#eef1f5; --card:#fff; --ink:#151b28; --muted:#5f6878; --line:#dde2e8; --dark:#141a26; --blue:#2457d6; --red:#cf2e28; --green:#14874a; --amber:#a86400; }
   * { box-sizing: border-box; min-width: 0; }
+  [hidden] { display: none !important; }
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--ink);
          padding-bottom: calc(84px + env(safe-area-inset-bottom)); overflow-x: clip; }
@@ -42,6 +43,14 @@
   .field > .l { color: var(--muted); }
   .calrow { display: flex; align-items: center; gap: 10px; }
   .calrow span { flex: 1; }
+  input[type=text] { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid #c5ccd6; width: 100%; background: #fff; color: var(--ink); }
+  .reclist { display: flex; flex-direction: column; gap: 8px; max-height: 460px; overflow: auto; margin-top: 8px; }
+  .rec { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .rec.new { border-color: var(--green); }
+  .rec .t { font-weight: 650; overflow-wrap: anywhere; }
+  .rec .t small { font-weight: 500; margin-left: 6px; }
+  .rec .d { color: var(--muted); font-size: 12.5px; margin: 2px 0 6px; }
+  .rec .btns button { min-height: 38px; padding: 4px 8px; font-size: 14px; flex: 1 1 0; }
   .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
   .warn { color: var(--red); font-weight: 600; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
@@ -161,11 +170,15 @@
     </section>
 
     <section class="card">
-      <h2>Files</h2>
-      <div class="btns">
-        <button id="bSave" disabled>Save CSV</button>
-        <button id="bShare" disabled hidden>Share CSV</button>
-        <label class="filebtn">Replay CSV<input type="file" id="fLoad" accept=".csv,text/csv"></label>
+      <h2>Recordings <span id="recCount"></span></h2>
+      <div class="field"><label class="l" for="inName">Next name</label><input type="text" id="inName" maxlength="60" autocomplete="off" spellcheck="false"></div>
+      <div class="field" id="rowFolder" hidden><span class="l">Folder</span>
+        <div class="calrow"><span id="folderInfo">-</span><button id="bFolder">Choose</button><button id="bFolderOff" hidden>Off</button></div></div>
+      <p class="hint" id="recNote"></p>
+      <div class="reclist" id="recList"></div>
+      <div class="btns" style="margin-top:8px"><button id="bShareAll" hidden>Share all</button><button id="bCopyAll" hidden>Copy all to folder</button></div>
+      <div class="btns" style="margin-top:10px">
+        <label class="filebtn">Replay a CSV file<input type="file" id="fLoad" accept=".csv,text/csv"></label>
         <select id="selSpeed" aria-label="Replay speed"><option value="1">1x</option><option value="4">4x</option><option value="0">instant</option></select>
       </div>
       <table class="kv" id="tSes" style="margin-top:8px"></table>
@@ -203,6 +216,12 @@
         <li><b>Published values:</b> listed under the session table and below. They come from studies that measured differently (other sensors, places and sample rates), so they are a rough guide, not a pass mark. The colours never use them.</li>
       </ul>
       <div id="litHelp"></div>
+      <h3>Recordings</h3>
+      <ul>
+        <li>Every recording is kept in the app when it stops, as rec_001, rec_002 and so on. To use your own name, type it in <i>Next name</i> before you press Start, or press <i>Rename</i> afterwards.</li>
+        <li><b>Folder:</b> where the browser allows it (Chrome or Edge on a computer, and newer Chrome on Android), press <i>Choose</i> once and pick a folder. Every recording is then also written there as a CSV file, ready for processing (<code>analyse_imu.py</code> reads it). <i>Rename</i> renames the file too. <i>Delete</i> removes a recording from the app only: the file in the folder stays.</li>
+        <li>Without a folder (iPhone, or a browser that does not offer it), use <i>Share</i> to send recordings to your computer or cloud storage. The app asks the browser to keep its storage, but a browser can still clear it, so send on anything you want to keep.</li>
+      </ul>
       <h3>Phones</h3>
       <ul>
         <li><b>Android:</b> use Chrome. Switch Bluetooth on. The first time, Chrome asks to find nearby devices.</li>
@@ -410,7 +429,7 @@ class TimeFit {     // least-squares line: sample index -> watch time (s); its s
 class Session {
   constructor(o) {
     Object.assign(this, {rate: 416, accFs: 32, gyrFs: 2000, source: 'ble', mode: 'wrist', hand: 'right', stroke: 'mixed',
-                         cal: null, frame: 'sensor', toWatch: false, watch: '', fw: '', fileName: ''}, o);
+                         cal: null, frame: 'sensor', toWatch: false, watch: '', fw: '', fileName: '', recNo: 0, recName: '', saved: false}, o);
     this.cap = 1 << 16; this.n = 0;
     this.idx = new Float64Array(this.cap);
     this.v = new Float32Array(this.cap * 10);          // ax ay az gx gy gz qw qx qy qz, body axes when calibrated
@@ -788,12 +807,16 @@ function startRec() {
   if (!link || isRecording() || calib) return;
   stopReplay();
   const cal = cals[cfg.mode] || null;
+  const no = nextRecNo(), name = uniqueName(cleanName($('inName').value) || recDefault(no));   // numbers are never reused
+  recNo = no; store.set('recNo', no);
   ses = new Session({rate: cfg.rate, accFs: status ? status.accFs : 32, gyrFs: status ? status.gyrFs : 2000, source: link.type,
                      mode: cfg.mode, hand: cfg.hand, stroke: cfg.stroke, cal, frame: cal ? 'body' : 'watch', toWatch: !cal,
-                     watch: link.name, fw: status ? status.fw : ''});
+                     watch: link.name, fw: status ? status.fw : '', recNo: no, recName: name});
+  delete $('inName').dataset.edited; $('inName').value = recDefault(no + 1);
+  if (folder && !folderOk) folderPerm(true);          // Start is a tap, so the browser may ask once to allow the folder again
   resetViews();
   link.send('start ' + cfg.rate);
-  log(`start ${cfg.rate} Hz, ${cfg.mode} mode, ${strokeName(cfg.stroke)}${cal ? '' : ', NOT calibrated (no angles)'}`);
+  log(`start ${name}: ${cfg.rate} Hz, ${cfg.mode} mode, ${strokeName(cfg.stroke)}${cal ? '' : ', NOT calibrated (no angles)'}`);
   keepAwake(true);
   updateUi();
 }
@@ -806,39 +829,214 @@ function endSession(why) {
   keepAwake(false);
   log(`session ended (${why}): ${ses.n} samples, ${ses.duration().toFixed(1)} s, measured rate ${ses.rateNow().toFixed(1)} Hz, ${ses.lost} lost, ${ses.swings.length} swings`);
   renderAll();
+  autoSave(ses).catch(e => log('saving: ' + e.message));
 }
 
 // ------------------------------------------------------------------ CSV: analyse_imu.py reads it (time_ms first, then ax_g .. gz_dps)
 function csvName(s) {
   const d = s.started, p = x => String(x).padStart(2, '0');
-  return s.fileName && s.source === 'replay' ? s.fileName :
+  return s.fileName && s.source === 'replay' ? s.fileName : s.recName ? s.recName + '.csv' :
     `${s.mode}_${s.calibrated ? 'cal' : 'raw'}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.csv`;
 }
 function csvBlob(s) {
   const info = [`mode=${s.mode}`, `hand=${s.hand}`, `stroke=${s.stroke}`, `frame=${s.frame}`, `rate=${s.rateNow().toFixed(2)}`,
                 `watch=${s.watch}`, `fw=${s.fw}`, `start=${s.started.toISOString()}`].join(';').replace(/,/g, ' ');
-  const lines = ['time_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,qw,qx,qy,qz,info'], v = s.v;
+  const parts = ['time_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,qw,qx,qy,qz,info\n'], v = s.v;
+  let lines = [];
   for (let i = 0; i < s.n; i++) {
     const k = i * 10;
     lines.push([(s.tOf(i) * 1000).toFixed(3), v[k].toFixed(4), v[k + 1].toFixed(4), v[k + 2].toFixed(4),
                 v[k + 3].toFixed(3), v[k + 4].toFixed(3), v[k + 5].toFixed(3),
                 v[k + 6].toFixed(5), v[k + 7].toFixed(5), v[k + 8].toFixed(5), v[k + 9].toFixed(5), i === 0 ? info : ''].join(','));
+    if (lines.length === 4096) { parts.push(lines.join('\n') + '\n'); lines = []; }     // in pieces: long sessions are tens of MB
   }
-  return new Blob([lines.join('\n') + '\n'], {type: 'text/csv'});
+  if (lines.length) parts.push(lines.join('\n') + '\n');
+  return new Blob(parts, {type: 'text/csv'});
 }
-function saveCsv() {
-  if (!ses || !ses.n) return;
-  const name = csvName(ses), a = document.createElement('a');
-  a.href = URL.createObjectURL(csvBlob(ses));
+function downloadBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
   a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  log(`saved ${name} (${ses.n} samples)`);
 }
-async function shareCsv() {
+function saveCsv() {          // fallback when the app cannot keep a recording
   if (!ses || !ses.n) return;
-  const file = new File([csvBlob(ses)], csvName(ses), {type: 'text/csv'});
-  try { await navigator.share({files: [file], title: file.name}); log('shared ' + file.name); }
-  catch (e) { if (e.name !== 'AbortError') log('share failed: ' + e.message); }
+  const name = csvName(ses);
+  downloadBlob(csvBlob(ses), name);
+  log(`downloaded ${name} (${ses.n} samples)`);
+}
+
+// ------------------------------------------------------------------ recordings: every live session is kept in this browser
+// (IndexedDB) as rec_001, rec_002, ... Where the browser has folder access (Chrome or Edge on a computer, newer Chrome on
+// Android) each one is also written into a folder chosen once, as <name>.csv. Deleting here never deletes the folder copy.
+const idb = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('wimu', 1);
+    r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('recs', {keyPath: 'id'}); d.createObjectStore('blobs'); d.createObjectStore('kv'); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => { dbp = null; rej(r.error); };
+  }));
+  const run = async (name, mode, fn) => {
+    const d = await open();
+    return new Promise((res, rej) => {
+      const t = d.transaction(name, mode), q = fn(t.objectStore(name));
+      t.oncomplete = () => res(q ? q.result : undefined);
+      t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('storage aborted'));
+    });
+  };
+  return {
+    all: name => run(name, 'readonly', s => s.getAll()),
+    get: (name, k) => run(name, 'readonly', s => s.get(k)),
+    put: (name, v, k) => run(name, 'readwrite', s => k === undefined ? s.put(v) : s.put(v, k)),
+    del: (name, k) => run(name, 'readwrite', s => s.delete(k)),
+  };
+})();
+const CAN_FOLDER = 'showDirectoryPicker' in window && window.isSecureContext;
+const CAN_SHARE = (() => { try { return !!(navigator.canShare && navigator.canShare({files: [new File(['x'], 'x.csv', {type: 'text/csv'})]})); } catch (e) { return false; } })();
+let recs = [], folder = null, folderOk = false, justSaved = null, showAllRecs = false;
+let recNo = store.get('recNo', 0);                  // the last number used
+const recDefault = n => 'rec_' + String(n).padStart(3, '0');
+const cleanName = s => String(s || '').trim().replace(/\.csv$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 60).trim();   // characters files cannot have
+const nextRecNo = () => recs.reduce((m, r) => Math.max(m, r.id), recNo) + 1;
+const fmtWhen = ms => new Date(ms).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+function uniqueName(name, exceptId) {
+  const used = new Set(recs.filter(r => r.id !== exceptId).map(r => r.name.toLowerCase()));
+  let n = name, k = 2;
+  while (used.has(n.toLowerCase())) n = `${name}_${k++}`;
+  return n;
+}
+async function loadRecs() {
+  try { recs = (await idb.all('recs')).sort((a, b) => b.id - a.id); } catch (e) { recs = []; log('recordings: ' + e.message); }
+  if (!$('inName').dataset.edited && !isRecording()) $('inName').value = recDefault(nextRecNo());
+  renderRecs();
+}
+async function autoSave(s) {
+  if (s.saved || s.source === 'replay' || !s.recNo || s.n < 20) return;
+  s.saved = true;
+  const blob = csvBlob(s);
+  const rec = {id: s.recNo, name: s.recName, when: s.started.getTime(), mode: s.mode, hand: s.hand, stroke: s.stroke, frame: s.frame,
+               dur: s.duration(), n: s.n, swings: s.swings.length, size: blob.size, inFolder: null};
+  try { await idb.put('blobs', blob, rec.id); await idb.put('recs', rec); }
+  catch (e) { s.saved = false; log(`could not keep ${rec.name} in the app (${e.message}): downloading it instead`); saveCsv(); updateUi(); return; }
+  log(`saved ${rec.name} (${(blob.size / 1e6).toFixed(1)} MB)`);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  justSaved = rec.id;
+  recs = [rec, ...recs.filter(r => r.id !== rec.id)];
+  if (folder && await folderWrite(rec, blob)) log(`wrote ${rec.inFolder} to the folder`);
+  await loadRecs();
+  updateUi();
+}
+async function folderPerm(ask) {
+  if (!folder) { folderOk = false; return false; }
+  try {
+    let p = await folder.queryPermission({mode: 'readwrite'});
+    if (p === 'prompt' && ask) p = await folder.requestPermission({mode: 'readwrite'});
+    folderOk = p === 'granted';
+  } catch (e) { folderOk = false; if (ask) log('folder: ' + e.message); }
+  renderFolder();
+  return folderOk;
+}
+async function folderHas(file) { try { await folder.getFileHandle(file); return true; } catch (e) { return false; } }
+async function folderWrite(rec, blob) {     // never overwrites a file that is not this recording's own
+  if (!folder || !(await folderPerm(false))) return false;
+  try {
+    let file = rec.inFolder;
+    if (!file) { file = rec.name + '.csv'; for (let k = 2; await folderHas(file); k++) file = `${rec.name}_${k}.csv`; }
+    const w = await (await folder.getFileHandle(file, {create: true})).createWritable();
+    await w.write(blob || await idb.get('blobs', rec.id)); await w.close();
+    rec.inFolder = file; await idb.put('recs', rec);
+    return true;
+  } catch (e) { log(`could not write ${rec.name}.csv to the folder: ${e.message}`); return false; }
+}
+async function chooseFolder() {
+  let h;
+  try { h = await window.showDirectoryPicker({id: 'wristimu', mode: 'readwrite', startIn: folder || 'documents'}); }
+  catch (e) { if (e.name !== 'AbortError') log('folder: ' + e.message); return; }
+  folder = h;
+  try { await idb.put('kv', h, 'folder'); } catch (e) { log('could not remember the folder: ' + e.message); }
+  for (const r of recs) if (r.inFolder) { r.inFolder = null; await idb.put('recs', r); }
+  log('recordings folder: ' + h.name);
+  await copyAll();
+}
+async function folderOff() {
+  folder = null; folderOk = false;
+  try { await idb.del('kv', 'folder'); } catch (e) {}
+  for (const r of recs) if (r.inFolder) { r.inFolder = null; await idb.put('recs', r); }
+  log('stopped writing to the folder (the files already there stay)');
+  await loadRecs();
+}
+async function copyAll() {
+  if (!(await folderPerm(true))) { log('the browser did not allow the folder'); return; }
+  let n = 0;
+  for (const r of recs.slice().reverse()) if (!r.inFolder && await folderWrite(r)) n++;
+  if (n) log(`copied ${n} recording${n > 1 ? 's' : ''} to the folder`);
+  await loadRecs();
+}
+async function shareAll() {
+  const blobs = await Promise.all(recs.map(r => idb.get('blobs', r.id)));
+  const files = recs.map((r, i) => blobs[i] && new File([blobs[i]], r.name + '.csv', {type: 'text/csv'})).filter(Boolean);
+  if (!files.length) return;
+  if (navigator.canShare && !navigator.canShare({files})) { log('this browser cannot share that many files at once: share them one by one'); return; }
+  try { await navigator.share({files, title: `${files.length} recordings`}); } catch (e) { if (e.name !== 'AbortError') log('share failed: ' + e.message); }
+}
+async function recAction(a, id) {
+  if (a === 'more') { showAllRecs = true; renderRecs(); return; }
+  const r = recs.find(x => x.id === id);
+  if (!r) return;
+  if (a === 'replay' || a === 'out') {
+    const blob = await idb.get('blobs', id);
+    if (!blob) { log('the data of ' + r.name + ' is missing'); return; }
+    const file = new File([blob], r.name + '.csv', {type: 'text/csv'});
+    if (a === 'replay') loadCsv(file);
+    else if (CAN_SHARE) { try { await navigator.share({files: [file], title: file.name}); } catch (e) { if (e.name !== 'AbortError') log('share failed: ' + e.message); } }
+    else downloadBlob(file, file.name);
+  } else if (a === 'ren') {
+    const input = prompt('New name for ' + r.name, r.name);
+    if (input === null) return;
+    const nn = uniqueName(cleanName(input), r.id);
+    if (!nn || nn === r.name) return;
+    const old = r.inFolder;
+    r.name = nn; r.inFolder = null;
+    await idb.put('recs', r);
+    if (ses && ses.source !== 'replay' && ses.recNo === r.id) ses.recName = nn;
+    log(`renamed to ${nn}`);
+    if (old && folder) {
+      if (await folderWrite(r)) { try { await folder.removeEntry(old); } catch (e) { log(`could not remove the old ${old}: ${e.message}`); } }
+      else log(`${old} keeps its old name in the folder: allow the folder, then press Copy all to folder for ${nn}.csv`);
+    }
+    await loadRecs();
+  } else if (a === 'del') {
+    if (!confirm(`Delete ${r.name} from the app? ` + (r.inFolder ? 'The file in your folder stays.' : 'It is in no folder, so unless you shared it, it is gone for good.'))) return;
+    await idb.del('blobs', id); await idb.del('recs', id);
+    log('deleted ' + r.name);
+    await loadRecs();
+  }
+}
+function renderFolder() {
+  $('rowFolder').hidden = !CAN_FOLDER;
+  if (!CAN_FOLDER) return;
+  $('folderInfo').innerHTML = !folder ? '<span class="hint">none: recordings stay in the app</span>'
+    : esc(folder.name) + (folderOk ? '' : ' <small class="warn">allow it again: press Start or Copy all</small>');
+  $('bFolder').textContent = folder ? 'Change' : 'Choose';
+  $('bFolderOff').hidden = !folder;
+}
+function renderRecs() {
+  const total = recs.reduce((t, r) => t + (r.size || 0), 0), shown = showAllRecs ? recs : recs.slice(0, 12);
+  $('recCount').textContent = recs.length ? `(${recs.length}, ${(total / 1e6).toFixed(1)} MB)` : '';
+  $('recNote').textContent = 'Each recording is kept here when it stops. ' + (CAN_FOLDER ? 'Choose a folder to also get each one there as a CSV file.'
+    : CAN_SHARE ? 'Use Share to send it to your computer or cloud storage.' : 'Use Download to save a CSV copy.');
+  $('recList').innerHTML = !recs.length ? '<div class="hint">No recordings yet.</div>' : shown.map(r => {
+    const inF = r.inFolder ? ` <small class="ok">in folder${r.inFolder !== r.name + '.csv' ? ' as ' + esc(r.inFolder) : ''}</small>` : '';
+    return `<div class="rec${r.id === justSaved ? ' new' : ''}" data-id="${r.id}"><div class="t">${esc(r.name)}${inF}</div>` +
+      `<div class="d">${esc(fmtWhen(r.when))} · ${r.mode === 'hand' ? 'back of hand' : 'wrist'} · ${esc(strokeName(r.stroke))} · ${fmtT(r.dur)} · ` +
+      `${r.swings} swing${r.swings === 1 ? '' : 's'}${r.frame === 'body' ? '' : ' · not calibrated'}</div>` +
+      `<div class="btns"><button data-a="replay">Replay</button><button data-a="out">${CAN_SHARE ? 'Share' : 'Download'}</button>` +
+      `<button data-a="ren">Rename</button><button data-a="del">Delete</button></div></div>`;
+  }).join('') + (recs.length > shown.length ? `<button data-a="more">Show all ${recs.length}</button>` : '');
+  $('bShareAll').hidden = !(CAN_SHARE && recs.length > 1);
+  $('bCopyAll').hidden = !(folder && recs.some(r => !r.inFolder));
+  renderFolder();
 }
 
 // ------------------------------------------------------------------ replay a saved CSV
@@ -1017,7 +1215,7 @@ function draw3d() {
 }
 function liveValues() {
   const s = ses, el = $('liveVals');
-  if (!s || !s.n) { el.innerHTML = ''; return; }
+  if (!s || !s.n) { el.innerHTML = ''; el.dataset.n = ''; return; }    // (n left stale used to break the next session's view)
   const k = (s.n - 1) * 10, v = s.v, R = rotMat(s.q);
   const items = [['speed', Math.hypot(v[k + 3], v[k + 4], v[k + 5]).toFixed(0) + ' °/s']];
   if (s.calibrated && s.mode === 'wrist') {
@@ -1161,6 +1359,7 @@ function updateTables() {
   kv('tSes', [
     ['session', e ? (e.source === 'replay' ? 'replayed ' + e.fileName : e.source === 'usb' ? 'live, USB' : 'live, Bluetooth') : '-'],
     ['status', e ? (e.ended ? 'finished' : replay ? 'replaying' : 'recording') : '-'],
+    ['saved as', e && e.recName ? (e.saved ? e.recName : !e.ended ? e.recName + ' (when it stops)' : e.n < 20 ? 'not kept (too short)' : 'not kept (see the log)') : '-'],
     ['mode, stroke', e ? `${e.mode === 'hand' ? 'back of hand' : 'wrist'}, ${strokeName(e.stroke)}, ${e.hand} hand` : '-'],
     ['axes', e ? (e.calibrated ? 'calibrated (body axes)' : e.frame === 'watch' ? 'not calibrated (watch axes)' : 'not calibrated (sensor axes)') : '-', e && !e.calibrated],
     ['duration', e ? e.duration().toFixed(1) + ' s' : '-'],
@@ -1179,6 +1378,7 @@ function updateRecInfo() {
     return;
   }
   if (replay) { el.innerHTML = `Replaying · ${ses.swings.length} swings<small>${esc(ses.fileName)}</small>`; return; }
+  if (link && ses && ses.saved && ses.source !== 'replay') { el.innerHTML = `Saved ${esc(ses.recName)}<small>${cals[cfg.mode] ? 'press Start for the next one' : 'calibrate, then Start'}</small>`; return; }
   el.innerHTML = link ? `Ready<small>${cals[cfg.mode] ? 'press Start, then play' : 'calibrate first, then Start'}</small>` : 'Not connected<small>connect the watch first</small>';
 }
 function updateUi() {
@@ -1189,7 +1389,6 @@ function updateUi() {
   $('bStart').disabled = !link || rec || !!calib || !!(status && (!status.imu || status.state === 3));
   $('bStop').disabled = !rec;
   $('bCal').disabled = !link || rec || !!calib;
-  $('bSave').disabled = !done; $('bShare').disabled = !done;
   $('bSetRef').disabled = !(done && ses.swings.length >= 5);
   for (const b of document.querySelectorAll('#segMode button, #segHand button')) b.disabled = rec || !!calib;
   $('selStroke').disabled = rec || !!calib; $('selRate').disabled = rec || !!calib;
@@ -1229,8 +1428,17 @@ $('bCal').onclick = openCal;
 $('calCancel').onclick = () => closeCal('cancelled');
 $('calDone').onclick = () => closeCal();
 $('dlgCal').addEventListener('cancel', e => { e.preventDefault(); closeCal('cancelled'); });
-$('bSave').onclick = saveCsv;
-$('bShare').onclick = shareCsv;
+$('inName').oninput = e => { e.target.dataset.edited = '1'; };
+$('bFolder').onclick = () => chooseFolder().catch(e => log('folder: ' + e.message));
+$('bFolderOff').onclick = () => folderOff().catch(e => log('folder: ' + e.message));
+$('bCopyAll').onclick = () => copyAll().catch(e => log('folder: ' + e.message));
+$('bShareAll').onclick = () => shareAll().catch(e => log('share: ' + e.message));
+$('recList').onclick = e => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  const card = b.closest('.rec');
+  recAction(b.dataset.a, card ? +card.dataset.id : null).catch(err => log('recordings: ' + err.message));
+};
 $('bSetRef').onclick = setReference;
 $('bClrRef').onclick = clearReference;
 $('fLoad').onchange = e => { if (e.target.files[0]) loadCsv(e.target.files[0]); e.target.value = ''; };
@@ -1245,15 +1453,22 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
     : 'This browser has no Web Bluetooth. Use Chrome (Android, Windows, Mac) or Edge.';
   if (note) { $('noBt').textContent = note; $('noBt').hidden = false; }
   if (!('serial' in navigator)) $('bUsb').hidden = true;
-  try { $('bShare').hidden = !(navigator.canShare && navigator.canShare({files: [new File(['x'], 'x.csv', {type: 'text/csv'})]})); } catch (e) {}
 }
+(async () => {        // saved recordings and the remembered folder
+  try { folder = CAN_FOLDER ? (await idb.get('kv', 'folder')) || null : null; } catch (e) { folder = null; }
+  if (folder) await folderPerm(false);
+  await loadRecs();
+})();
 
 let lastSlow = 0;
+let frameErr = '';
 function frame(now) {
-  if (replay) replay.tick();
-  draw3d(); drawPlot(); liveValues();
-  if (now - lastSlow > 500) { lastSlow = now; updateTables(); updateRecInfo(); }
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame);          // first, so an error below can never stop the live view
+  try {
+    if (replay) replay.tick();
+    draw3d(); drawPlot(); liveValues();
+    if (now - lastSlow > 500) { lastSlow = now; updateTables(); updateRecInfo(); }
+  } catch (e) { if (e.message !== frameErr) { frameErr = e.message; log('display error: ' + e.message); } }
 }
 renderLitHelp();
 renderAll();
