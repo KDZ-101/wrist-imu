@@ -66,6 +66,8 @@
   .sw th { text-align: right; color: var(--muted); font-weight: 600; font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   .sw td { text-align: right; padding: 5px 6px; border-bottom: 1px solid #eef0f3; white-space: nowrap; }
   .sw th:first-child, .sw td:first-child { text-align: left; }
+  #swBody tr { cursor: pointer; } #swBody tr.sel td { background: #eef2ff; }
+  input[type=range] { flex: 1; min-height: 44px; accent-color: var(--dark); margin: 0; }
   .sw td.name { white-space: normal; }
   .swwrap { max-height: 340px; overflow: auto; }
   .metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
@@ -167,6 +169,21 @@
     </section>
 
     <section class="card">
+      <h2 id="hPath">Stroke path</h2>
+      <canvas id="cPath"></canvas>
+      <p class="hint" id="hintPath"></p>
+    </section>
+
+    <section class="card">
+      <h2>Stroke viewer <small id="swvTitle" class="hint"></small></h2>
+      <canvas id="cSw" style="touch-action: pan-y; cursor: grab"></canvas>
+      <div class="live" id="swvVals"></div>
+      <div class="calrow" style="margin-top:8px"><input type="range" id="swScrub" min="0" max="0" value="0" step="1" aria-label="Time in the swing"><button id="bSwPlay" disabled>Play slow</button></div>
+      <div class="btns" style="margin-top:8px"><button id="bSwPrev" disabled>Previous</button><button id="bSwNext" disabled>Next</button><button id="bSwLatest" disabled>Latest</button><button id="bSwView">Higher view</button></div>
+      <p class="hint" id="hintSw">One swing in 3D from its own path. Tap a swing in the table to see it, drag sideways to turn it, and use the slider or Play slow (quarter speed) to move through it. The path is coloured by speed (blue slow, red fast). The hollow circle is the end of the backswing, the filled one the peak. The arm is drawn as a thin line every 40 ms and solid at the slider's time. Positions are added up from the end of the backswing, so they show the shape and size of the stroke, not millimetres. Set the sensor offset so it is the wrist, not the chip.</p>
+    </section>
+
+    <section class="card">
       <h2>Signals, last 5 s</h2>
       <canvas id="cPlot"></canvas>
     </section>
@@ -211,6 +228,10 @@
         <li><b>Peak wrist speed</b> (m/s) and <b>wrist lift</b> (cm): the wrist's own movement, from the end of the backswing (taken as the still point) to the peak. The speed is read up to 0.1 s past the peak, the lift at the peak. They come from adding up the acceleration, so they are estimates: good for the shape and size of a stroke, not for millimetres.</li>
         <li><b>Peak wrist acceleration</b> (g), with gravity taken out.</li>
       </ul>
+      <h3>Stroke path</h3>
+      <p>The second 3D view draws the wrist (or hand) centre moving through space, with a trail of the last 2.5 seconds, from where the recording started. It comes from adding up the acceleration twice, which a single IMU can only do for about a stroke at a time: the error grows with time squared. So while the arm moves fast the path is followed freely, and between strokes the dot slides back to the start, so each stroke is shown from about where it began. Use it for the shape and size of a stroke (low to high, how far forward, how long the follow-through), not for where you stood. Set the sensor offset first, or the path is the chip's, which swings round the wrist on every twist.</p>
+      <h3>Stroke viewer</h3>
+      <p>Any swing, live or from a replayed CSV, can be looked at on its own: tap it in the swings table. The viewer draws its path from the start of the backswing to the end of the follow-through, coloured by speed, with the forearm (or the hand and racket, in back-of-hand mode) drawn along it every 40 ms. Drag sideways to turn it, change the height of the view, and move through it with the slider or play it at quarter speed. The numbers under it are for the slider's moment: time from the peak, speed, height and distance from the end of the backswing. The path is added up from the end of the backswing, which is taken as still, so it is good for shape and size, not millimetres.</p>
       <h3>Where the sensor sits</h3>
       <p>The IMU chip is not at the wrist: it sits above the wrist's centre line (half the wrist's thickness plus the case) and, in wrist mode, behind the wrist crease. When the forearm turns, the chip swings round the wrist centre, so it reads speed and acceleration the wrist itself does not have: turning at 600 °/s with the chip 35 mm out adds 0.37 m/s and 0.39 g, and at the gyro's 2000 °/s limit 1.2 m/s and 4.4 g. Enter the two distances under <i>More settings</i> and the app takes that swing out of the m/s, cm and g figures, so they are for the wrist centre. Measure the height as half the wrist's thickness at the strap plus about 21 mm (case bottom to the chip, from the case design), and the distance from the wrist crease to the IMU end of the case (the end the screen wires leave). Both are kept per mode. With 0 the figures are the sensor's own. The recorded data are never changed: the offsets go into the CSV's info column for later processing.</p>
       <h3>Back-of-hand mode: what the watch measures</h3>
@@ -394,7 +415,10 @@ function madgwick(q, gx, gy, gz, ax, ay, az, dt, beta) {
   let d2 = 0.5 * (q0 * gy - q1 * gz + q3 * gx);
   let d3 = 0.5 * (q0 * gz + q1 * gy - q2 * gx);
   const an = Math.hypot(ax, ay, az);
-  if (an > 0 && Math.abs(an - 1) < 0.25) {      // trust gravity only when the arm is not accelerating
+  // Trust the accelerometer as "up" only between strokes: near 1 g and turning below 300 deg/s (a swing starts
+  // at 400). A sideways acceleration hardly changes the magnitude, so the gyro gate keeps the swings out; the
+  // slow pull between them keeps the gyro's drift bounded (about 1.3 deg/s uncalibrated).
+  if (an > 0 && Math.abs(an - 1) < 0.2 && Math.hypot(gx, gy, gz) < 300 * D2R) {
     ax /= an; ay /= an; az /= an;
     const _2q0 = 2 * q0, _2q1 = 2 * q1, _2q2 = 2 * q2, _2q3 = 2 * q3, _4q0 = 4 * q0, _4q1 = 4 * q1, _4q2 = 4 * q2;
     const _8q1 = 8 * q1, _8q2 = 8 * q2, q0q0 = q0 * q0, q1q1 = q1 * q1, q2q2 = q2 * q2, q3q3 = q3 * q3;
@@ -457,6 +481,9 @@ class Session {
     this.fit = new TimeFit(); this.tExplicit = null;
     this.q = [1, 0, 0, 0]; this.yaw0 = null;
     this.swings = []; this.sw = null;
+    this.P = new Float32Array(this.cap * 3);           // wrist (hand) centre position, world axes, m: see trackStep
+    this.trk = {vel: [0, 0, 0], pos: [0, 0, 0], stillMs: 0, wPrev: null};
+    this.offR = offsetVec(this);
   }
   get calibrated() { return this.frame === 'body'; }
   grow() {
@@ -464,6 +491,7 @@ class Session {
     const i2 = new Float64Array(this.cap); i2.set(this.idx); this.idx = i2;
     const v2 = new Float32Array(this.cap * 10); v2.set(this.v); this.v = v2;
     const c2 = new Uint8Array(this.cap); c2.set(this.clip); this.clip = c2;
+    const p2 = new Float32Array(this.cap * 3); p2.set(this.P); this.P = p2;
   }
   push(index, a, g, clipped) {        // a in g, g in deg/s; live data come in chip axes: the calibration turns them into body axes, WATCH_M into watch axes
     if (this.n === this.cap) this.grow();
@@ -481,6 +509,7 @@ class Session {
     this.idx[this.n] = index;
     this.clip[this.n] = clipped ? 1 : 0;
     this.n++;
+    trackStep(this, a, g, dt);
     // "forward" = where the forearm first points within 45 deg of level (hanging down, its heading means nothing)
     if (this.yaw0 === null && this.tOf(this.n - 1) >= 0.5 && Math.abs(rotMat(q)[2][0]) < 0.7) this.yaw0 = headingOf(q);
     swingStep(this, dt);
@@ -539,23 +568,85 @@ function offsetVec(s) {         // m, body axes, or null when not set
   const h = (+s.off.h || 0) / 1000, d = s.mode === 'wrist' ? (+s.off.d || 0) / 1000 : 0;
   return h || d ? [-d, 0, h] : null;
 }
+// Wrist position for the stroke-path view: dead reckoning, so it only holds for a stroke at a time. The
+// corrected acceleration (as in analyseSwing, with a backward difference for α) is added up into velocity and
+// position in world axes. A single IMU cannot hold a position: the error grows with time squared. So while the
+// arm moves (turning above 120 °/s or accelerating above 0.12 g) it integrates freely, and between strokes the
+// velocity bleeds off (0.3 s) and the position slides back to the origin (1.2 s); a still arm (under 20 °/s and
+// within 0.03 g of 1 g for 80 ms) sets the velocity to zero. The origin is where the recording started.
+const TRK = {moveW: 120, moveA: 0.12, stillW: 20, stillA: 0.03, stillMs: 80, tauV: 0.3, tauP: 1.2};
+function trackStep(s, a, g, dt) {
+  const t = s.trk, i = s.n - 1, r = s.offR;
+  const an = Math.hypot(a[0], a[1], a[2]), w = Math.hypot(g[0], g[1], g[2]);
+  const f = [a[0] * G0, a[1] * G0, a[2] * G0];
+  if (r) {
+    const wi = [g[0] * D2R, g[1] * D2R, g[2] * D2R], wp = t.wPrev || wi;
+    const al = [(wi[0] - wp[0]) / dt, (wi[1] - wp[1]) / dt, (wi[2] - wp[2]) / dt];
+    const c1 = cross(al, r), c2 = cross(wi, cross(wi, r));
+    for (let j = 0; j < 3; j++) f[j] -= c1[j] + c2[j];
+    t.wPrev = wi;
+  }
+  const R = rotMat(s.q);
+  const aw = [R[0][0] * f[0] + R[0][1] * f[1] + R[0][2] * f[2], R[1][0] * f[0] + R[1][1] * f[1] + R[1][2] * f[2],
+              R[2][0] * f[0] + R[2][1] * f[1] + R[2][2] * f[2] - G0];
+  const moving = w > TRK.moveW || Math.abs(an - 1) > TRK.moveA;
+  t.stillMs = w < TRK.stillW && Math.abs(an - 1) < TRK.stillA ? t.stillMs + dt * 1000 : 0;
+  const kv = moving ? 1 : Math.exp(-dt / TRK.tauV), kp = moving ? 1 : Math.exp(-dt / TRK.tauP);
+  for (let j = 0; j < 3; j++) {
+    t.vel[j] = t.stillMs >= TRK.stillMs ? 0 : (t.vel[j] + aw[j] * dt) * kv;
+    t.pos[j] = t.pos[j] * kp + t.vel[j] * dt;
+    s.P[i * 3 + j] = t.pos[j];
+  }
+}
+const rotAt = (s, i) => rotMat([s.v[i * 10 + 6], s.v[i * 10 + 7], s.v[i * 10 + 8], s.v[i * 10 + 9]]);
+function accCentre(s, i, r) {   // acceleration of the wrist (hand) centre at sample i, world axes, m/s², gravity out
+  const v = s.v, Ri = rotAt(s, i), k = i * 10, f = [v[k] * G0, v[k + 1] * G0, v[k + 2] * G0];
+  if (r) {
+    const W = j => [v[j * 10 + 3] * D2R, v[j * 10 + 4] * D2R, v[j * 10 + 5] * D2R];    // gyro, rad/s, body axes
+    const i0 = Math.max(0, i - 1), i2 = Math.min(s.n - 1, i + 1), dt = (s.tOf(i2) - s.tOf(i0)) || 1 / s.rateNow();
+    const w = W(i), w0 = W(i0), w2 = W(i2), al = [(w2[0] - w0[0]) / dt, (w2[1] - w0[1]) / dt, (w2[2] - w0[2]) / dt];
+    const c1 = cross(al, r), c2 = cross(w, cross(w, r));
+    for (let j = 0; j < 3; j++) f[j] -= c1[j] + c2[j];
+  }
+  return [Ri[0][0] * f[0] + Ri[0][1] * f[1] + Ri[0][2] * f[2], Ri[1][0] * f[0] + Ri[1][1] * f[1] + Ri[1][2] * f[2],
+          Ri[2][0] * f[0] + Ri[2][1] * f[1] + Ri[2][2] * f[2] - G0];
+}
+// The path of one swing for the viewer: position (m, world axes, zero at the reversal), speed and orientation
+// per sample from the start of the backswing to the end of the follow-through. The reversal is taken as still;
+// the forward swing is added up forwards from it and the backswing backwards.
+function swingPath(s, sw) {
+  const v = s.v, rate = s.rateNow(), r = offsetVec(s);
+  // back through the backswing: over any pause at the top of it (up to 0.35 s), then back to where the arm was slow
+  let ib = sw.ir, inBack = false;
+  for (let i = sw.ir - 1; i >= Math.max(0, sw.ir - Math.round(1.0 * rate)); i--) {
+    const k = i * 10, w = Math.hypot(v[k + 3], v[k + 4], v[k + 5]), an = Math.hypot(v[k], v[k + 1], v[k + 2]);
+    const moving = w >= 60 || Math.abs(an - 1) >= 0.08;
+    if (!inBack) { if (moving) inBack = true; else if ((sw.ir - i) / rate > 0.35) break; }
+    else if (!moving) break;
+    ib = i;
+  }
+  const N = sw.i1 - ib + 1, P = new Float32Array(N * 3), V = new Float32Array(N), R = new Array(N);
+  const integ = (from, to, dir) => {           // from the reversal (v = 0 there), dir +1 forwards, -1 backwards
+    const vel = [0, 0, 0], pos = [0, 0, 0];
+    let prev = accCentre(s, from, r);
+    for (let i = from + dir; dir > 0 ? i <= to : i >= to; i += dir) {
+      const a = accCentre(s, i, r), dt = Math.abs(s.tOf(i) - s.tOf(i - dir)), vp = vel.slice();
+      for (let j = 0; j < 3; j++) { vel[j] += dir * (a[j] + prev[j]) / 2 * dt; pos[j] += dir * (vel[j] + vp[j]) / 2 * dt; }
+      prev = a;
+      const m = i - ib;
+      P[m * 3] = pos[0]; P[m * 3 + 1] = pos[1]; P[m * 3 + 2] = pos[2]; V[m] = Math.hypot(vel[0], vel[1], vel[2]);
+    }
+  };
+  integ(sw.ir, sw.i1, 1); integ(sw.ir, ib, -1);
+  for (let i = ib; i <= sw.i1; i++) R[i - ib] = rotAt(s, i);
+  return {ib, ir: sw.ir, ip: sw.ip, i1: sw.i1, N, P, V, R, t: Array.from({length: N}, (_, m) => s.tOf(ib + m))};
+}
 function analyseSwing(s, ip, i1) {
   const v = s.v, rate = s.rateNow();
   const ir = findReversal(s, ip, Math.round(0.6 * rate));
-  const R = i => rotMat([v[i * 10 + 6], v[i * 10 + 7], v[i * 10 + 8], v[i * 10 + 9]]);
+  const R = i => rotAt(s, i);
   const r = offsetVec(s);
-  const W = i => [v[i * 10 + 3] * D2R, v[i * 10 + 4] * D2R, v[i * 10 + 5] * D2R];    // gyro, rad/s, body axes
-  const accC = i => {           // acceleration of the wrist (hand) centre, world axes, m/s², gravity out
-    const Ri = R(i), k = i * 10, f = [v[k] * G0, v[k + 1] * G0, v[k + 2] * G0];
-    if (r) {
-      const i0 = Math.max(0, i - 1), i2 = Math.min(s.n - 1, i + 1), dt = (s.tOf(i2) - s.tOf(i0)) || 1 / rate;
-      const w = W(i), w0 = W(i0), w2 = W(i2), al = [(w2[0] - w0[0]) / dt, (w2[1] - w0[1]) / dt, (w2[2] - w0[2]) / dt];
-      const c1 = cross(al, r), c2 = cross(w, cross(w, r));
-      for (let j = 0; j < 3; j++) f[j] -= c1[j] + c2[j];
-    }
-    return [Ri[0][0] * f[0] + Ri[0][1] * f[1] + Ri[0][2] * f[2], Ri[1][0] * f[0] + Ri[1][1] * f[1] + Ri[1][2] * f[2],
-            Ri[2][0] * f[0] + Ri[2][1] * f[1] + Ri[2][2] * f[2] - G0];
-  };
+  const accC = i => accCentre(s, i, r);
   const sw = {n: s.swings.length + 1, t: s.tOf(ip), peak: Math.hypot(v[ip * 10 + 3], v[ip * 10 + 4], v[ip * 10 + 5]),
               fwd: (s.tOf(ip) - s.tOf(ir)) * 1000, acc: 0, wv: 0, lift: 0, horiz: 0, clip: false, offset: !!r, ir, ip, i1};
   // From the reversal (the arm turning round, taken as the still point) the centre's acceleration is added up
@@ -1272,6 +1363,145 @@ function draw3d() {
   });
   g.lineWidth = 1;
 }
+// Stroke path: the wrist (hand) centre's track over the last 2.5 s (Session.P), same camera as the live view,
+// 25 cm squares, the origin where the recording started. See trackStep for what it can and cannot show.
+const PATH_S = 2.5, PATH_SC = 4;                 // seconds shown, drawing units per metre (the grid is 2 m across)
+function drawPath() {
+  const c = $('cPath'), [g, W, H] = fitCanvas(c, Math.max(220, Math.min(400, c.clientWidth * 0.55)));
+  g.clearRect(0, 0, W, H);
+  const s = ses, left = (s ? s.hand : cfg.hand) === 'left', az = (left ? 70 : 110) * D2R;
+  const yaw = (s && s.yaw0 || 0) * D2R, cy = Math.cos(-yaw), sy = Math.sin(-yaw);
+  const vp = p => viewProject([(cy * p[0] - sy * p[1]) * PATH_SC, (sy * p[0] + cy * p[1]) * PATH_SC, p[2] * PATH_SC], W, H, az);
+  const line = (a, b) => { const p = vp(a), q = vp(b); g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); };
+  g.strokeStyle = '#e8ebef'; g.lineWidth = 1;
+  for (let k = -1; k <= 1.001; k += 0.25) { line([k, -1, -0.5], [k, 1, -0.5]); line([-1, k, -0.5], [1, k, -0.5]); }
+  g.strokeStyle = '#9aa3b2'; g.lineWidth = 2; line([0, 0, -0.5], [0.3, 0, -0.5]);          // forward, on the floor
+  const fw = vp([0.3, 0, -0.5]);
+  g.fillStyle = '#8a929e'; g.font = '12px system-ui, sans-serif'; g.fillText('forward', fw[0] + 4, fw[1] + 4);
+  g.fillText('25 cm squares', 10, H - 10);
+  if (!s || !s.n) return;
+  const n = s.n, rate = s.rateNow(), step = Math.max(1, Math.round(rate / 120)), i0 = Math.max(0, n - Math.round(PATH_S * rate));
+  const P = s.P, at = i => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+  g.lineWidth = 2.5; g.lineCap = 'round';
+  let prev = vp(at(i0));
+  for (let i = i0 + step; i < n; i += step) {
+    const p = vp(at(i)), age = (n - 1 - i) / (n - 1 - i0 || 1);           // 0 newest .. 1 oldest
+    g.strokeStyle = `rgba(217,45,32,${(0.12 + 0.88 * (1 - age)).toFixed(3)})`;
+    g.beginPath(); g.moveTo(prev[0], prev[1]); g.lineTo(p[0], p[1]); g.stroke();
+    prev = p;
+  }
+  // the arm now: a dot at the centre, a line along the forearm to the elbow (hand mode: along the racket)
+  const pos = at(n - 1), R = rotMat(s.q), hand = s.mode === 'hand', L = hand ? 0.28 : -0.26;
+  const end = [pos[0] + R[0][0] * L, pos[1] + R[1][0] * L, pos[2] + R[2][0] * L];
+  g.strokeStyle = hand ? '#8a5a2b' : '#c9a98b'; g.lineWidth = 5; line(pos, end);
+  const d = vp(pos);
+  g.fillStyle = '#2c3547'; g.beginPath(); g.arc(d[0], d[1], 5, 0, 2 * Math.PI); g.fill();
+  const h = Math.hypot(pos[0], pos[1]) * 100, z = pos[2] * 100;
+  g.fillStyle = '#4a5261'; g.font = '13px system-ui, sans-serif';
+  g.fillText(`${h.toFixed(0)} cm from the start, ${Math.abs(z).toFixed(0)} cm ${z >= 0 ? 'up' : 'down'}`, 10, 18);
+  g.lineWidth = 1;
+}
+// Stroke viewer: one swing from swingPath, turned by dragging (az) and the Higher view button (el), scrubbed in time.
+const viewer = {sw: null, path: null, i: 0, playing: false, pinned: false, az: 110 * D2R, el: 25 * D2R, lastT: 0};
+function selectSwing(n, pin) {
+  const s = ses, sw = s && s.swings[n - 1];
+  if (!sw) return;
+  viewer.sw = sw; viewer.path = swingPath(s, sw); viewer.i = sw.ip - viewer.path.ib; viewer.playing = false;
+  if (pin !== undefined) viewer.pinned = pin;
+  const sc = $('swScrub'); sc.max = viewer.path.N - 1; sc.value = viewer.i;
+  for (const tr of $('swBody').rows) tr.classList.toggle('sel', +tr.dataset.n === n);
+  $('swvTitle').textContent = `swing #${sw.n} of ${s.swings.length}${viewer.pinned ? '' : ' (following the latest)'}`;
+  $('bSwPrev').disabled = n <= 1; $('bSwNext').disabled = n >= s.swings.length; $('bSwLatest').disabled = $('bSwPlay').disabled = false;
+  $('bSwPlay').textContent = 'Play slow';
+}
+function clearViewer() {
+  Object.assign(viewer, {sw: null, path: null, i: 0, playing: false, pinned: false});
+  $('swvTitle').textContent = ''; $('swvVals').innerHTML = ''; $('swScrub').max = 0; $('swScrub').value = 0;
+  $('bSwPrev').disabled = $('bSwNext').disabled = $('bSwLatest').disabled = $('bSwPlay').disabled = true;
+}
+// the arm at a point: wrist mode = forearm to the elbow, a stub to the hand and a tick out of the back of the wrist;
+// hand mode = the hand and racket, the blade black (backhand face) or red (forehand face) whichever faces the camera
+function drawArm(g, proj, p, R, mode, strong) {
+  const at = (x, y, z) => [p[0] + R[0][0] * x + R[0][1] * y + R[0][2] * z, p[1] + R[1][0] * x + R[1][1] * y + R[1][2] * z, p[2] + R[2][0] * x + R[2][1] * y + R[2][2] * z];
+  const seg = (a, b, col, w) => { const A = proj(a), B = proj(b); g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke(); };
+  const al = strong ? 1 : 0.28;
+  if (mode === 'hand') {
+    seg(p, at(0.12, 0, 0), `rgba(140,90,43,${al})`, strong ? 6 : 1.5);
+    const cb = at(0.22, 0, 0), ring = [];
+    for (let k = 0; k < 20; k++) { const a = 2 * Math.PI * k / 20; ring.push(proj(at(0.22 + 0.085 * Math.cos(a), 0.078 * Math.sin(a), 0))); }
+    const black = proj(at(0.22, 0, 0.01))[2] < proj(cb)[2];                       // +z face nearer the camera
+    g.beginPath(); ring.forEach((q, k) => k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath();
+    g.fillStyle = black ? `rgba(36,36,40,${al})` : `rgba(196,38,34,${al})`; g.fill();
+    g.strokeStyle = `rgba(196,160,112,${al})`; g.lineWidth = strong ? 2 : 1; g.stroke();
+  } else {
+    seg(p, at(-0.26, 0, 0), `rgba(201,169,139,${al})`, strong ? 6 : 1.5);
+    seg(p, at(0.08, 0, 0), `rgba(201,169,139,${al})`, strong ? 4 : 1);
+    seg(p, at(0, 0, 0.06), `rgba(37,99,235,${al})`, strong ? 3 : 1);
+  }
+}
+function drawViewer(now) {
+  const c = $('cSw'), [g, W, H] = fitCanvas(c, Math.max(240, Math.min(420, c.clientWidth * 0.62)));
+  g.clearRect(0, 0, W, H);
+  const s = ses, pth = viewer.path;
+  if (!s || !pth) {
+    g.fillStyle = '#8a929e'; g.font = '14px system-ui, sans-serif';
+    g.fillText('No swing yet: record, or replay a CSV, then tap a swing in the table.', 14, 26);
+    return;
+  }
+  if (viewer.playing) {                                                            // quarter speed, looping
+    viewer.i += (now - viewer.lastT) / 1000 * s.rateNow() * 0.25;
+    if (viewer.i >= pth.N - 1) viewer.i = 0;
+    $('swScrub').value = Math.round(viewer.i);
+  }
+  viewer.lastT = now;
+  const m0 = Math.max(0, Math.min(pth.N - 1, Math.round(viewer.i)));
+  const yaw = (s.yaw0 || 0) * D2R, cy = Math.cos(-yaw), sy = Math.sin(-yaw);
+  const wp = m => { const x = pth.P[m * 3], y = pth.P[m * 3 + 1], z = pth.P[m * 3 + 2]; return [cy * x - sy * y, sy * x + cy * y, z]; };
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let m = 0; m < pth.N; m++) { const p = wp(m); for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], p[j]); hi[j] = Math.max(hi[j], p[j]); } }
+  const ctr = [0, 1, 2].map(j => (lo[j] + hi[j]) / 2), ext = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 0.4) + 0.6;   // room for the arm
+  const k = 0.95 * Math.min(W, H) / ext, az = viewer.az, el = viewer.el, ca = Math.cos(az), sa = Math.sin(az), ce = Math.cos(el), se = Math.sin(el);
+  const proj = p => { const x = p[0] - ctr[0], y = p[1] - ctr[1], z = p[2] - ctr[2] + ext * 0.08;
+                      const x1 = x * ca - y * sa, y1 = x * sa + y * ca, y2 = y1 * ce - z * se, z2 = y1 * se + z * ce, sc = k * 3 / (3 + y2);
+                      return [W / 2 + x1 * sc, H / 2 - z2 * sc, y2]; };
+  const line = (a, b) => { const A = proj(a), B = proj(b); g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke(); };
+  // floor grid, 25 cm squares, just under the lowest point
+  const z0 = lo[2] - 0.05, gx0 = Math.floor((ctr[0] - ext / 2) / 0.25) * 0.25, gx1 = Math.ceil((ctr[0] + ext / 2) / 0.25) * 0.25;
+  const gy0 = Math.floor((ctr[1] - ext / 2) / 0.25) * 0.25, gy1 = Math.ceil((ctr[1] + ext / 2) / 0.25) * 0.25;
+  g.strokeStyle = '#e8ebef'; g.lineWidth = 1;
+  for (let x = gx0; x <= gx1 + 1e-6; x += 0.25) line([x, gy0, z0], [x, gy1, z0]);
+  for (let y = gy0; y <= gy1 + 1e-6; y += 0.25) line([gx0, y, z0], [gx1, y, z0]);
+  g.strokeStyle = '#9aa3b2'; g.lineWidth = 2; line([gx0, gy0, z0], [gx0 + 0.25, gy0, z0]);
+  const fl = proj([gx0 + 0.25, gy0, z0]);
+  g.fillStyle = '#8a929e'; g.font = '12px system-ui, sans-serif'; g.fillText('forward', fl[0] + 4, fl[1] + 4);
+  g.fillText('25 cm squares', 10, H - 10);
+  // ghosts of the arm every 40 ms
+  const every = Math.max(1, Math.round(s.rateNow() * 0.04));
+  for (let m = 0; m < pth.N; m += every) if (Math.abs(m - m0) >= every / 2) drawArm(g, proj, wp(m), pth.R[m], s.mode, false);
+  // the path, coloured by speed, faint after the slider's time
+  const vmax = Math.max(0.1, ...pth.V);
+  g.lineCap = 'round';
+  for (let m = 1; m < pth.N; m++) {
+    const f = Math.min(1, pth.V[m] / vmax), A = proj(wp(m - 1)), B = proj(wp(m));
+    g.strokeStyle = `rgba(${Math.round(91 + (217 - 91) * f)},${Math.round(123 + (45 - 123) * f)},${Math.round(181 + (32 - 181) * f)},${m <= m0 ? 0.95 : 0.3})`;
+    g.lineWidth = 3; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke();
+  }
+  const dot = (m, fill, label) => { const q = proj(wp(m)); g.lineWidth = 2; g.strokeStyle = '#2c3547'; g.fillStyle = fill ? '#2c3547' : '#fff';
+                                    g.beginPath(); g.arc(q[0], q[1], 5, 0, 2 * Math.PI); g.fill(); g.stroke();
+                                    g.fillStyle = '#4a5261'; g.font = '12px system-ui, sans-serif'; g.fillText(label, q[0] + 8, q[1] - 6); };
+  dot(pth.ir - pth.ib, false, 'backswing end'); dot(pth.ip - pth.ib, true, 'peak');
+  drawArm(g, proj, wp(m0), pth.R[m0], s.mode, true);
+  const q = proj(wp(m0)); g.fillStyle = '#d92d20'; g.beginPath(); g.arc(q[0], q[1], 5, 0, 2 * Math.PI); g.fill();
+  g.lineWidth = 1;
+  // the numbers at the slider's time
+  const ms = (pth.t[m0] - pth.t[pth.ip - pth.ib]) * 1000, p = wp(m0), ref = wp(pth.ir - pth.ib);
+  const rows = [['time', ms === 0 ? 'peak' : `${ms > 0 ? '+' : '−'}${Math.abs(ms).toFixed(0)} ms`], ['speed', `${pth.V[m0].toFixed(1)} m/s`],
+                ['height', `${Math.abs((p[2] - ref[2]) * 100).toFixed(0)} cm ${p[2] >= ref[2] ? 'up' : 'down'}`],
+                ['from backswing end', `${(Math.hypot(p[0] - ref[0], p[1] - ref[1], p[2] - ref[2]) * 100).toFixed(0)} cm`]];
+  const el2 = $('swvVals');
+  if (el2.dataset.n !== String(rows.length)) { el2.innerHTML = rows.map(([n], i) => `<span>${n} <b id="swv${i}"></b></span>`).join(''); el2.dataset.n = String(rows.length); }
+  rows.forEach(([, val], i) => { $('swv' + i).textContent = val; });
+}
 function liveValues() {
   const s = ses, el = $('liveVals');
   if (!s || !s.n) { el.innerHTML = ''; el.dataset.n = ''; return; }    // (n left stale used to break the next session's view)
@@ -1327,6 +1557,7 @@ function renderSwingHead(mode) {
 }
 function addSwingRow(s, sw) {
   const tr = document.createElement('tr');
+  tr.dataset.n = sw.n; tr.onclick = () => selectSwing(sw.n, true);            // tap: show it in the stroke viewer
   tr.innerHTML = `<td>${sw.n}</td><td>${sw.t.toFixed(1)}</td>` + METRICS[s.mode].map(m => {
     const v = sw[m.k], j = judge(s, m.k, v);
     return `<td class="${j ? j.cls : ''}">${typeof v === 'number' ? v.toFixed(m.d) + (m.k === 'peak' && sw.clip ? '*' : '') : '–'}</td>`;
@@ -1397,11 +1628,17 @@ function renderHint3d() {
     (cal ? ' Axes: x ' + (mode === 'hand' ? 'along the racket' : 'along the forearm to the hand') + ', z out of the back of the ' + (mode === 'hand' ? 'hand' : 'wrist') + '.'
          : ' Not calibrated: the model assumes the watch is worn screen out with the switch end toward the ' + (mode === 'hand' ? 'fingers' : 'hand') + '.') +
     ' Seen from behind your arm, as you see it. Heading drifts slowly (no compass): Zero heading points it forward again.';
+  const what = mode === 'hand' ? 'hand' : 'wrist', offOn = s ? !!s.offR : !!offsetVec({frame: 'body', mode, off: cfg.off[mode]});
+  $('hPath').textContent = `Stroke path: the ${what} through space`;
+  $('hintPath').textContent = `The ${what} centre's path over the last 2.5 seconds, same camera as above, from where the recording started. ` +
+    'A single IMU cannot hold a position for long (the error grows with time squared), so between strokes the dot slides back to the start and each stroke shows from about where it began. ' +
+    (offOn ? `The sensor offset is set, so this is the ${what} itself.` : `No sensor offset is set, so this is the chip, not the ${what}: enter it under More settings.`);
 }
 function onSwing(s, sw) {
   addSwingRow(s, sw);
   renderLast();
   renderSummary();
+  if (!viewer.pinned) selectSwing(sw.n, false);
 }
 // battery, long form for the table and short form for the header chip
 function batText(s) {
@@ -1477,6 +1714,7 @@ function updateUi() {
 function resetViews() {
   pl.n = 0; pl.head = 0;
   $('swBody').innerHTML = ''; $('swCount').textContent = '';
+  clearViewer();
   renderAll();
 }
 function renderAll() {
@@ -1497,6 +1735,25 @@ for (const b of $('segHand').children) b.onclick = () => {
   cfg.hand = b.dataset.v; saveCfg(); renderAll();
   if (link) link.send('hand ' + cfg.hand);       // the watch turns its screen for that wrist
 };
+// stroke viewer controls
+$('swScrub').oninput = e => { viewer.i = +e.target.value; viewer.playing = false; $('bSwPlay').textContent = 'Play slow'; };
+$('bSwPlay').onclick = () => {
+  if (!viewer.path) return;
+  viewer.playing = !viewer.playing;
+  if (viewer.playing && viewer.i >= viewer.path.N - 1) viewer.i = 0;
+  $('bSwPlay').textContent = viewer.playing ? 'Pause' : 'Play slow';
+};
+$('bSwPrev').onclick = () => { if (viewer.sw) selectSwing(viewer.sw.n - 1, true); };
+$('bSwNext').onclick = () => { if (viewer.sw && ses) selectSwing(viewer.sw.n + 1, viewer.sw.n + 1 < ses.swings.length); };
+$('bSwLatest').onclick = () => { if (ses && ses.swings.length) selectSwing(ses.swings.length, false); };
+$('bSwView').onclick = () => {                      // 25 deg (as the live view), then from high up, then from the side
+  viewer.el = viewer.el > 60 * D2R ? 5 * D2R : viewer.el > 20 * D2R ? 65 * D2R : 25 * D2R;
+  $('bSwView').textContent = viewer.el > 60 * D2R ? 'Side view' : viewer.el > 20 * D2R ? 'Higher view' : 'Normal view';
+};
+{ const c = $('cSw'); let drag = null;              // drag sideways to turn (vertical swipes still scroll the page)
+  c.onpointerdown = e => { drag = {x: e.clientX, az: viewer.az}; c.setPointerCapture(e.pointerId); };
+  c.onpointermove = e => { if (drag) viewer.az = drag.az - (e.clientX - drag.x) * 0.012; };
+  c.onpointerup = c.onpointercancel = () => { drag = null; }; }
 for (const id of ['inOffH', 'inOffD']) $(id).onchange = () => {
   const o = cfg.off[cfg.mode], val = Math.max(0, Math.min(150, Math.round(+$(id).value) || 0));
   o[id === 'inOffH' ? 'h' : 'd'] = val; saveCfg(); renderSetup();
@@ -1551,7 +1808,7 @@ function frame(now) {
   requestAnimationFrame(frame);          // first, so an error below can never stop the live view
   try {
     if (replay) replay.tick();
-    draw3d(); drawPlot(); liveValues();
+    draw3d(); drawPath(); drawViewer(now); drawPlot(); liveValues();
     if (now - lastSlow > 500) { lastSlow = now; updateTables(); updateRecInfo(); }
   } catch (e) { if (e.message !== frameErr) { frameErr = e.message; log('display error: ' + e.message); } }
 }
