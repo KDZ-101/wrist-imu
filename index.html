@@ -43,7 +43,9 @@
   .field > .l { color: var(--muted); }
   .calrow { display: flex; align-items: center; gap: 10px; }
   .calrow span { flex: 1; }
-  input[type=text] { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid #c5ccd6; width: 100%; background: #fff; color: var(--ink); }
+  input[type=text], input[type=number] { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid #c5ccd6; width: 100%; background: #fff; color: var(--ink); }
+  .calrow input[type=number] { width: 110px; flex: none; }
+  .calrow .unit { flex: 1; color: var(--muted); }
   .reclist { display: flex; flex-direction: column; gap: 8px; max-height: 460px; overflow: auto; margin-top: 8px; }
   .rec { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
   .rec.new { border-color: var(--green); }
@@ -129,6 +131,11 @@
       <details><summary>More settings</summary>
         <div class="field"><label class="l" for="selRate">Sample rate</label>
           <select id="selRate"><option value="104">104 Hz</option><option value="208">208 Hz</option><option value="416">416 Hz</option><option value="833">833 Hz</option></select></div>
+        <div class="field"><label class="l" for="inOffH" id="lOffH">Sensor above the wrist centre</label>
+          <div class="calrow"><input type="number" id="inOffH" min="0" max="150" step="1" inputmode="numeric" placeholder="0"><span class="unit">mm</span></div></div>
+        <div class="field" id="rowOffD"><label class="l" for="inOffD">Sensor behind the wrist crease</label>
+          <div class="calrow"><input type="number" id="inOffD" min="0" max="150" step="1" inputmode="numeric" placeholder="0"><span class="unit">mm</span></div></div>
+        <p class="hint" id="offHint"></p>
       </details>
       <p class="hint" id="wearHint"></p>
     </section>
@@ -136,6 +143,7 @@
     <section class="card">
       <h2 id="hLast">Last swing</h2>
       <div id="lastSwing" class="metrics"></div>
+      <p class="hint" id="lastNote" hidden></p>
     </section>
 
     <section class="card">
@@ -196,18 +204,22 @@
       <h3>Wrist mode: what the watch measures</h3>
       <p>The watch moves with the forearm, so it measures the forearm. It cannot see the hand bend at the wrist (the flick): that needs a sensor on the hand as well.</p>
       <ul>
-        <li><b>Peak forearm speed</b> (°/s): how fast the forearm turns, all directions together.</li>
-        <li><b>Forward swing</b> (ms): from the end of the backswing, where the arm turns round, to the peak speed.</li>
+        <li><b>Peak forearm turning speed</b> (°/s): how fast the forearm turns, all directions together.</li>
+        <li><b>Forward swing</b> (ms): from the end of the backswing, where the arm turns round, to the peak turning speed.</li>
         <li><b>Peak twist speed</b> and <b>forearm turn</b>: rotation about the forearm's own length. Pronation turns the palm down, supination turns it up.</li>
         <li><b>Forearm rise</b> (°): how much the forearm lifts from the end of the backswing to the peak. A low-to-high topspin path shows as a rise.</li>
+        <li><b>Peak wrist speed</b> (m/s) and <b>wrist lift</b> (cm): the wrist's own movement, from the end of the backswing (taken as the still point) to the peak. The speed is read up to 0.1 s past the peak, the lift at the peak. They come from adding up the acceleration, so they are estimates: good for the shape and size of a stroke, not for millimetres.</li>
         <li><b>Peak wrist acceleration</b> (g), with gravity taken out.</li>
       </ul>
+      <h3>Where the sensor sits</h3>
+      <p>The IMU chip is not at the wrist: it sits above the wrist's centre line (half the wrist's thickness plus the case) and, in wrist mode, behind the wrist crease. When the forearm turns, the chip swings round the wrist centre, so it reads speed and acceleration the wrist itself does not have: turning at 600 °/s with the chip 35 mm out adds 0.37 m/s and 0.39 g, and at the gyro's 2000 °/s limit 1.2 m/s and 4.4 g. Enter the two distances under <i>More settings</i> and the app takes that swing out of the m/s, cm and g figures, so they are for the wrist centre. Measure the height as half the wrist's thickness at the strap plus about 21 mm (case bottom to the chip, from the case design), and the distance from the wrist crease to the IMU end of the case (the end the screen wires leave). Both are kept per mode. With 0 the figures are the sensor's own. The recorded data are never changed: the offsets go into the CSV's info column for later processing.</p>
       <h3>Back-of-hand mode: what the watch measures</h3>
       <p>The watch moves with the hand, and the hand holds the racket, so it measures the racket's turning, including the wrist flick. It cannot split the flick from the forearm's part.</p>
       <ul>
-        <li><b>Peak hand speed</b> (°/s): forearm and wrist flick together. The gyro reads up to about 2290 °/s. A swing that reaches it is marked *, and its true peak was higher.</li>
+        <li><b>Peak hand turning speed</b> (°/s): forearm and wrist flick together. The gyro reads up to about 2290 °/s. A swing that reaches it is marked *, and its true peak was higher.</li>
         <li><b>Racket face</b> at the peak and at the end of the backswing (°): closed = the hitting face tilted down towards the table, open = tilted up, 0 = vertical. The forehand stroke settings use the forehand face, the backhand settings the backhand face.</li>
         <li><b>Racket tip</b> at the peak (°): racket head above (+) or below (−) the hand.</li>
+        <li><b>Peak hand speed</b> (m/s) and <b>hand lift</b> (cm): the hand's own movement from the end of the backswing to the peak, estimated as in wrist mode.</li>
         <li><b>Peak hand acceleration</b> (g), with gravity taken out.</li>
       </ul>
       <h3>Comparing against a standard</h3>
@@ -273,6 +285,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('wimu.' + k, JSON.stringify(v)); } catch (e) {} },
 };
 const cfg = Object.assign({mode: 'wrist', hand: 'right', stroke: 'fh_topspin', rate: 416}, store.get('cfg', {}));
+cfg.off = Object.assign({wrist: {h: 0, d: 0}, hand: {h: 0, d: 0}}, cfg.off || {});   // sensor offset per mode, mm (see offsetVec)
 const cals = store.get('cal', {});           // mode -> {M (body <- sensor, rows), bias (deg/s, sensor axes), angle, when, watch}
 const myRefs = store.get('ref', {});         // 'mode|stroke' -> {when, n, from, m: {metric: [mean, sd, n]}}
 const saveCfg = () => store.set('cfg', cfg);
@@ -294,25 +307,29 @@ const WATCH_M = [0, -1, 0, 1, 0, 0, 0, 0, 1];     // watch axes <- chip axes, ro
 const dirFmt = (pos, neg) => v => `${Math.abs(v).toFixed(0)} <small>${v >= 0 ? pos : neg}</small>`;
 const METRICS = {
   wrist: [
-    {k: 'peak', name: 'Peak forearm speed', short: 'peak °/s', unit: '°/s', d: 0, free: true},
+    {k: 'peak', name: 'Peak forearm turning speed', short: 'peak °/s', unit: '°/s', d: 0, free: true},
     {k: 'fwd', name: 'Forward swing', short: 'fwd ms', unit: 'ms', d: 0, free: true},
     {k: 'twist', name: 'Peak twist speed', short: 'twist °/s', unit: '°/s', d: 0, fmt: dirFmt('pron', 'sup')},
     {k: 'turn', name: 'Forearm turn to peak', short: 'turn °', unit: '°', d: 0, fmt: dirFmt('pron', 'sup')},
     {k: 'rise', name: 'Forearm rise to peak', short: 'rise °', unit: '°', d: 0, fmt: dirFmt('up', 'down')},
+    {k: 'wv', name: 'Peak wrist speed', short: 'wrist m/s', unit: 'm/s', d: 1, free: true},
+    {k: 'lift', name: 'Wrist lift to peak', short: 'lift cm', unit: 'cm', d: 0, free: true, fmt: dirFmt('up', 'down')},
     {k: 'acc', name: 'Peak wrist acceleration', short: 'accel g', unit: 'g', d: 1, free: true},
   ],
   hand: [
-    {k: 'peak', name: 'Peak hand speed', short: 'peak °/s', unit: '°/s', d: 0, free: true},
+    {k: 'peak', name: 'Peak hand turning speed', short: 'peak °/s', unit: '°/s', d: 0, free: true},
     {k: 'fwd', name: 'Forward swing', short: 'fwd ms', unit: 'ms', d: 0, free: true},
     {k: 'face', name: 'Racket face at peak', short: 'face °', unit: '°', d: 0, fmt: dirFmt('closed', 'open')},
     {k: 'face0', name: 'Racket face at backswing end', short: 'face start °', unit: '°', d: 0, fmt: dirFmt('closed', 'open')},
     {k: 'tip', name: 'Racket tip at peak', short: 'tip °', unit: '°', d: 0, fmt: dirFmt('up', 'down')},
+    {k: 'wv', name: 'Peak hand speed', short: 'hand m/s', unit: 'm/s', d: 1, free: true},
+    {k: 'lift', name: 'Hand lift to peak', short: 'lift cm', unit: 'cm', d: 0, free: true, fmt: dirFmt('up', 'down')},
     {k: 'acc', name: 'Peak hand acceleration', short: 'accel g', unit: 'g', d: 1, free: true},
   ],
 };
 const LEGEND = {
-  wrist: 'twist and turn: + pronation, − supination. rise: + upward. * the gyro reached its range, so the true peak was higher.',
-  hand: 'face: + closed, − open (hitting face, 0 = vertical). tip: + racket head above the hand. * the gyro reached its range, so the true peak was higher.',
+  wrist: 'twist and turn: + pronation, − supination. rise and lift: + upward. m/s, cm and g are for the wrist centre when the sensor offset is set (More settings), otherwise for the sensor itself. * the gyro reached its range, so the true peak was higher.',
+  hand: 'face: + closed, − open (hitting face, 0 = vertical). tip and lift: + upward. m/s, cm and g are for the hand centre when the sensor offset is set (More settings), otherwise for the sensor itself. * the gyro reached its range, so the true peak was higher.',
 };
 const fmtVal = (m, v) => typeof v !== 'number' || !isFinite(v) ? '–' : m.fmt ? m.fmt(v) : v.toFixed(m.d);
 
@@ -429,7 +446,8 @@ class TimeFit {     // least-squares line: sample index -> watch time (s); its s
 class Session {
   constructor(o) {
     Object.assign(this, {rate: 416, accFs: 32, gyrFs: 2000, source: 'ble', mode: 'wrist', hand: 'right', stroke: 'mixed',
-                         cal: null, frame: 'sensor', toWatch: false, watch: '', fw: '', fileName: '', recNo: 0, recName: '', saved: false}, o);
+                         cal: null, frame: 'sensor', toWatch: false, watch: '', fw: '', fileName: '', recNo: 0, recName: '', saved: false,
+                         off: {h: 0, d: 0}}, o);
     this.cap = 1 << 16; this.n = 0;
     this.idx = new Float64Array(this.cap);
     this.v = new Float32Array(this.cap * 10);          // ax ay az gx gy gz qw qx qy qz, body axes when calibrated
@@ -508,20 +526,56 @@ function findReversal(s, ip, maxBack) {   // the speed dip where the backswing t
   }
   return iMin;
 }
+// Sensor offset. The IMU chip sits above the wrist's (hand's) centre line, half the wrist's thickness plus the
+// case, and in wrist mode behind the wrist crease. When the forearm turns, the chip swings round that centre and
+// reads speed and acceleration the centre does not have: at 600 °/s with the chip 35 mm out, ω r = 0.37 m/s and
+// ω² r = 0.39 g; at the gyro's 2000 °/s limit 1.2 m/s and 4.4 g. For a rigid body
+//   a_centre = a_chip − α × r − ω × (ω × r)
+// with r the chip's position from the centre (body axes), ω the gyro (rad/s) and α its rate of change. r is given
+// in body axes, so it is only applied to body or watch axes. The stored samples stay as the sensor read them.
+const G0 = 9.80665;
+function offsetVec(s) {         // m, body axes, or null when not set
+  if (s.frame === 'sensor' || !s.off) return null;
+  const h = (+s.off.h || 0) / 1000, d = s.mode === 'wrist' ? (+s.off.d || 0) / 1000 : 0;
+  return h || d ? [-d, 0, h] : null;
+}
 function analyseSwing(s, ip, i1) {
   const v = s.v, rate = s.rateNow();
   const ir = findReversal(s, ip, Math.round(0.6 * rate));
   const R = i => rotMat([v[i * 10 + 6], v[i * 10 + 7], v[i * 10 + 8], v[i * 10 + 9]]);
+  const r = offsetVec(s);
+  const W = i => [v[i * 10 + 3] * D2R, v[i * 10 + 4] * D2R, v[i * 10 + 5] * D2R];    // gyro, rad/s, body axes
+  const accC = i => {           // acceleration of the wrist (hand) centre, world axes, m/s², gravity out
+    const Ri = R(i), k = i * 10, f = [v[k] * G0, v[k + 1] * G0, v[k + 2] * G0];
+    if (r) {
+      const i0 = Math.max(0, i - 1), i2 = Math.min(s.n - 1, i + 1), dt = (s.tOf(i2) - s.tOf(i0)) || 1 / rate;
+      const w = W(i), w0 = W(i0), w2 = W(i2), al = [(w2[0] - w0[0]) / dt, (w2[1] - w0[1]) / dt, (w2[2] - w0[2]) / dt];
+      const c1 = cross(al, r), c2 = cross(w, cross(w, r));
+      for (let j = 0; j < 3; j++) f[j] -= c1[j] + c2[j];
+    }
+    return [Ri[0][0] * f[0] + Ri[0][1] * f[1] + Ri[0][2] * f[2], Ri[1][0] * f[0] + Ri[1][1] * f[1] + Ri[1][2] * f[2],
+            Ri[2][0] * f[0] + Ri[2][1] * f[1] + Ri[2][2] * f[2] - G0];
+  };
   const sw = {n: s.swings.length + 1, t: s.tOf(ip), peak: Math.hypot(v[ip * 10 + 3], v[ip * 10 + 4], v[ip * 10 + 5]),
-              fwd: (s.tOf(ip) - s.tOf(ir)) * 1000, acc: 0, clip: false, ir, ip, i1};
+              fwd: (s.tOf(ip) - s.tOf(ir)) * 1000, acc: 0, wv: 0, lift: 0, horiz: 0, clip: false, offset: !!r, ir, ip, i1};
+  // From the reversal (the arm turning round, taken as the still point) the centre's acceleration is added up
+  // into its velocity and path. The speed is read up to 0.1 s past the peak and the path at the peak: the
+  // small orientation and offset errors grow with time, so the rest of the follow-through is not used.
+  const iv = Math.min(i1, ip + Math.round(0.1 * rate));
+  const vel = [0, 0, 0], pos = [0, 0, 0];
+  let prev = accC(ir), velPrev = [0, 0, 0];
   for (let i = ir; i <= i1; i++) {
     if (s.clip[i]) sw.clip = true;
-    const r = R(i), k = i * 10;
-    const ax = r[0][0] * v[k] + r[0][1] * v[k + 1] + r[0][2] * v[k + 2];
-    const ay = r[1][0] * v[k] + r[1][1] * v[k + 1] + r[1][2] * v[k + 2];
-    const az = r[2][0] * v[k] + r[2][1] * v[k + 1] + r[2][2] * v[k + 2] - 1;     // gravity out
-    const a = Math.hypot(ax, ay, az);
-    if (a > sw.acc) sw.acc = a;
+    const a = i === ir ? prev : accC(i);
+    const an = Math.hypot(a[0], a[1], a[2]) / G0;
+    if (an > sw.acc) sw.acc = an;
+    if (i > ir) {
+      const dt = s.tOf(i) - s.tOf(i - 1);
+      for (let j = 0; j < 3; j++) { velPrev[j] = vel[j]; vel[j] += (a[j] + prev[j]) / 2 * dt; pos[j] += (vel[j] + velPrev[j]) / 2 * dt; }
+    }
+    prev = a;
+    if (i <= iv) sw.wv = Math.max(sw.wv, Math.hypot(vel[0], vel[1], vel[2]));
+    if (i === ip) { sw.lift = pos[2] * 100; sw.horiz = Math.hypot(pos[0], pos[1]) * 100; }
   }
   if (s.calibrated) {
     if (s.mode === 'wrist') {
@@ -604,6 +658,7 @@ function onStatus(dv) {
     fw: dv.getUint8(31) + '.' + dv.getUint8(32), sesNo: dv.getUint8(33), temp: temp === -32768 ? null : temp / 100,
     mode: dv.byteLength >= 37 ? (dv.getUint8(36) === 1 ? 'hand' : 'wrist') : null,
     batCal: !!(flags & 32), rawMv: dv.byteLength >= 40 ? dv.getUint16(38, true) : null,
+    handOnWatch: dv.byteLength >= 41 ? (dv.getUint8(40) === 1 ? 'left' : 'right') : null,   // screen rotation (firmware 0.5)
   };
   // power: 0 battery, 1 charging, 2 full, 3 USB not charging (firmware 0.3 sends it; older: from the flags)
   const pw = dv.byteLength >= 38 ? dv.getUint8(37) : 0;
@@ -698,6 +753,7 @@ async function connectBle() {
 function onLinkUp() {
   log(`connected (${link.type === 'usb' ? 'USB' : 'Bluetooth ' + link.name})`);
   link.send('info'); link.send('status');
+  link.send('hand ' + cfg.hand);                 // turns the watch screen for that wrist (firmware 0.5; older firmware replies with its command list)
   updateUi();
 }
 function onLinkDown(why) {
@@ -811,7 +867,7 @@ function startRec() {
   recNo = no; store.set('recNo', no);
   ses = new Session({rate: cfg.rate, accFs: status ? status.accFs : 32, gyrFs: status ? status.gyrFs : 2000, source: link.type,
                      mode: cfg.mode, hand: cfg.hand, stroke: cfg.stroke, cal, frame: cal ? 'body' : 'watch', toWatch: !cal,
-                     watch: link.name, fw: status ? status.fw : '', recNo: no, recName: name});
+                     watch: link.name, fw: status ? status.fw : '', recNo: no, recName: name, off: Object.assign({}, cfg.off[cfg.mode])});
   delete $('inName').dataset.edited; $('inName').value = recDefault(no + 1);
   if (folder && !folderOk) folderPerm(true);          // Start is a tap, so the browser may ask once to allow the folder again
   resetViews();
@@ -840,7 +896,8 @@ function csvName(s) {
 }
 function csvBlob(s) {
   const info = [`mode=${s.mode}`, `hand=${s.hand}`, `stroke=${s.stroke}`, `frame=${s.frame}`, `rate=${s.rateNow().toFixed(2)}`,
-                `watch=${s.watch}`, `fw=${s.fw}`, `start=${s.started.toISOString()}`].join(';').replace(/,/g, ' ');
+                `watch=${s.watch}`, `fw=${s.fw}`, `start=${s.started.toISOString()}`,
+                `offh=${+s.off.h || 0}`, `offd=${s.mode === 'wrist' ? +s.off.d || 0 : 0}`].join(';').replace(/,/g, ' ');   // sensor offset, mm (samples stay uncorrected)
   const parts = ['time_ms,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,qw,qx,qy,qz,info\n'], v = s.v;
   let lines = [];
   for (let i = 0; i < s.n; i++) {
@@ -1065,14 +1122,16 @@ function startReplay(name, data, cols, t, rate, meta) {
   if (isRecording() || calib) { log('stop recording first'); return; }
   stopReplay();
   const toWatch = meta.frame === 'sensor' && !!(meta.fw || /^WristIMU/.test(meta.watch || ''));   // chip axes from this watch (older files)
+  const off = 'offh' in meta || 'offd' in meta ? {h: +meta.offh || 0, d: +meta.offd || 0} : Object.assign({}, cfg.off[meta.mode]);   // the file's offset, else today's setting
   ses = new Session({rate, source: 'replay', mode: meta.mode, hand: meta.hand === 'left' ? 'left' : meta.hand === 'right' ? 'right' : cfg.hand,
                      stroke: STROKES.some(s => s[0] === meta.stroke) ? meta.stroke : cfg.stroke, frame: toWatch ? 'watch' : meta.frame, toWatch,
-                     watch: meta.watch || '', fw: meta.fw || '', fileName: name});
+                     watch: meta.watch || '', fw: meta.fw || '', fileName: name, off});
   ses.tExplicit = t;
   resetViews();
   const speed = +$('selSpeed').value;
   log(`replay ${name}: ${data.length} samples, ${rate.toFixed(1)} Hz, ${(t[t.length - 1] - t[0]).toFixed(1)} s, ${ses.mode} mode, ` +
-      `${ses.calibrated ? 'calibrated axes' : ses.frame === 'watch' ? 'watch axes (no angles)' : 'sensor axes (no angles)'}, ${strokeName(ses.stroke)}`);
+      `${ses.calibrated ? 'calibrated axes' : ses.frame === 'watch' ? 'watch axes (no angles)' : 'sensor axes (no angles)'}, ${strokeName(ses.stroke)}` +
+      (offsetVec(ses) ? `, sensor offset ${off.h} mm up${ses.mode === 'wrist' ? `, ${off.d} mm behind the crease` : ''}` : ', no sensor offset'));
   let i = 0;
   const feed = upto => {
     for (; i < data.length && (upto === null || t[i] - t[0] <= upto); i++) {
@@ -1250,6 +1309,17 @@ function renderSetup() {
   $('wearHint').textContent = cfg.mode === 'hand'
     ? 'Back of the racket hand, screen out. Calibrate with the racket in your normal grip, every time you strap it on.'
     : 'Back of the racket forearm, just above the wrist bones, screen out. Calibrate every time you strap it on.';
+  // sensor offset fields for this mode (see offsetVec)
+  const o = cfg.off[cfg.mode], hand = cfg.mode === 'hand';
+  $('lOffH').textContent = hand ? 'Sensor above the hand centre' : 'Sensor above the wrist centre';
+  $('rowOffD').hidden = hand;
+  if (document.activeElement !== $('inOffH')) $('inOffH').value = o.h || '';
+  if (document.activeElement !== $('inOffD')) $('inOffD').value = o.d || '';
+  $('offHint').textContent = (hand
+    ? 'Height of the IMU chip above the middle of the hand: half the hand\'s thickness at the strap plus about 21 mm (case bottom to the chip, from the case design). '
+    : 'Height of the IMU chip above the middle of the wrist: half the wrist\'s thickness at the strap plus about 21 mm (case bottom to the chip, from the case design). ' +
+      'Behind the crease: from the wrist crease to the IMU end of the case (the end the screen wires leave). ') +
+    'With these set, the m/s, cm and g figures are for the ' + (hand ? 'hand' : 'wrist') + ' centre instead of the sensor. 0 = not set. Used from the next session or replay.';
 }
 function renderSwingHead(mode) {
   $('swHead').innerHTML = `<tr><th>#</th><th>time s</th>${METRICS[mode].map(m => `<th>${m.short}</th>`).join('')}</tr>`;
@@ -1267,7 +1337,7 @@ function addSwingRow(s, sw) {
 }
 function renderLast() {
   const s = ses, sw = s && s.swings[s.swings.length - 1], el = $('lastSwing');
-  if (!sw) { el.innerHTML = '<div class="hint">No swings yet.</div>'; $('hLast').textContent = 'Last swing'; return; }
+  if (!sw) { el.innerHTML = '<div class="hint">No swings yet.</div>'; $('hLast').textContent = 'Last swing'; $('lastNote').hidden = true; return; }
   $('hLast').textContent = `Last swing, #${sw.n} (${strokeName(s.stroke)}, ${s.mode === 'hand' ? 'back of hand' : 'wrist'})`;
   el.innerHTML = METRICS[s.mode].map(m => {
     const v = sw[m.k], need = !m.free && !s.calibrated, j = need ? null : judge(s, m.k, v);
@@ -1275,6 +1345,10 @@ function renderLast() {
            `${m.k === 'peak' && sw.clip ? ' <small class="bad">range reached</small>' : ''}</div>` +
            `<div class="r ${j ? j.cls : ''}">${need ? 'calibrate for this' : j ? esc(j.text) : ''}</div></div>`;
   }).join('');
+  const what = s.mode === 'hand' ? 'hand' : 'wrist', n = $('lastNote');
+  n.hidden = false;
+  n.textContent = `Path of the ${what}${sw.offset ? ' centre' : ' sensor (no sensor offset set)'} from the end of the backswing to the peak: ` +
+    `${sw.horiz.toFixed(0)} cm along, ${Math.abs(sw.lift).toFixed(0)} cm ${sw.lift >= 0 ? 'up' : 'down'}, in ${sw.fwd.toFixed(0)} ms.`;
 }
 function renderLit() {
   const mode = ses ? ses.mode : cfg.mode, stroke = ses ? ses.stroke : cfg.stroke, L = litFor(mode, stroke);
@@ -1352,6 +1426,7 @@ function updateTables() {
     ['battery', s ? batText(s) : '-', s && s.power === 0 && s.pct < 15],
     ['IMU', s ? (s.imu ? 'OK' : 'not found') : '-', s && !s.imu],
     ['mode on the watch', s ? (s.mode ? (s.mode === 'hand' ? 'back of hand' : 'wrist') : 'needs firmware 0.2') : '-'],
+    ['screen turned for', s ? (s.handOnWatch ? `the ${s.handOnWatch} wrist` : 'needs firmware 0.5') : '-', s && s.handOnWatch && s.handOnWatch !== cfg.hand],
     ['firmware', s ? s.fw : '-'],
     ['IMU temperature', s && s.temp !== null ? s.temp.toFixed(1) + ' °C' : '-'],
   ]);
@@ -1392,6 +1467,7 @@ function updateUi() {
   $('bSetRef').disabled = !(done && ses.swings.length >= 5);
   for (const b of document.querySelectorAll('#segMode button, #segHand button')) b.disabled = rec || !!calib;
   $('selStroke').disabled = rec || !!calib; $('selRate').disabled = rec || !!calib;
+  $('inOffH').disabled = $('inOffD').disabled = rec || !!calib;
   if (calib) setChip('calibrating', 'cal');
   else if (!link) setChip('not connected', '');
   else if (status && status.state === 2) setChip('recording · ' + batShort(status), 'rec');
@@ -1416,7 +1492,16 @@ for (const b of $('segMode').children) b.onclick = () => {
   if (link) { pendingMode = m; pendingModeT = performance.now(); link.send('mode ' + m); }
   renderAll();
 };
-for (const b of $('segHand').children) b.onclick = () => { if (!isRecording()) { cfg.hand = b.dataset.v; saveCfg(); renderAll(); } };
+for (const b of $('segHand').children) b.onclick = () => {
+  if (isRecording() || calib) return;
+  cfg.hand = b.dataset.v; saveCfg(); renderAll();
+  if (link) link.send('hand ' + cfg.hand);       // the watch turns its screen for that wrist
+};
+for (const id of ['inOffH', 'inOffD']) $(id).onchange = () => {
+  const o = cfg.off[cfg.mode], val = Math.max(0, Math.min(150, Math.round(+$(id).value) || 0));
+  o[id === 'inOffH' ? 'h' : 'd'] = val; saveCfg(); renderSetup();
+  log(`sensor offset for ${cfg.mode} mode: ${o.h} mm up${cfg.mode === 'wrist' ? `, ${o.d} mm behind the crease` : ''} (used from the next session or replay)`);
+};
 $('selStroke').onchange = e => { cfg.stroke = e.target.value; saveCfg(); renderAll(); };
 $('selRate').onchange = e => { cfg.rate = +e.target.value; saveCfg(); };
 $('bUsb').onclick = () => connectUsb().catch(e => { log('USB: ' + e.message); link = null; updateUi(); });
